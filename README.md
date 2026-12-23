@@ -1,4 +1,4 @@
-# Model Proxy (local VS Code extension, 0.4.0)
+# Model Proxy (local VS Code extension, 0.5.0)
 
 > **This code was written by GitHub Copilot in VS Code**, directed by
 > [@niheel](https://github.com/niheel). It is a personal experiment, not an
@@ -107,12 +107,18 @@ returns the provider's error instead. Copilot replies carry no token counts.
 `1113`/`1308`/`1310`, `insufficient_quota`, Alibaba `Arrearage` and allocation
 quota codes).
 
-**Another provider first.** Entries in `fallback` are tried before Copilot.
-Run **Model Proxy: Set Upstream Key** and store the key of the provider to fall
-back to (kept in VS Code SecretStorage). Failover applies to the configured
-`model` only, and only for a caller key the main provider has accepted since the
-proxy started. The chat keeps showing the original model; the log records
-`failover: true`.
+**Backups run only for your own key.** Before using one, the extension asks
+VS Code to send a request tagged with a one-time code to the same model. VS Code
+attaches the key it holds, the proxy answers that request itself (nothing goes
+to the provider), and a backup runs only if the failing request used the same
+key. The proxy stores no key: it remembers a hash for up to five minutes. If the
+check cannot be made, no backup runs.
+
+**Another provider first.** Entries in `fallback` are tried before Copilot, for
+the configured `model` only. The proxy gets that provider's key the same way and
+holds it only for that request, so nothing needs to be stored. A key saved with
+**Model Proxy: Set Upstream Key** is used instead if present. The chat keeps
+showing the original model; the log records `failover: true`.
 
 ## Commands
 
@@ -170,8 +176,9 @@ The proxy sees your provider keys and chats. What it does about that:
 
 - Listens on `127.0.0.1` only, refuses browser requests, and forwards just chat
   `POST` and models `GET`.
-- A stored failover key is sent only to the site it was saved for, and only for
-  a caller key the main provider has accepted for a chat.
+- Backups (another provider or Copilot) run only for a request carrying the key
+  VS Code holds for that model; someone else's valid key is refused.
+- A stored failover key is sent only to the site it was saved for.
 - Redirects to another site are refused; extra headers are not passed to the
   failover provider.
 - Settings, log and instance secret are readable only by you.
@@ -327,8 +334,8 @@ Acceptance criteria:
 
 ```sh
 npm ci
-npx @vscode/vsce package -o model-proxy-0.4.0.vsix
-code --install-extension model-proxy-0.4.0.vsix   # then restart VS Code
+npx @vscode/vsce package -o model-proxy-0.5.0.vsix
+code --install-extension model-proxy-0.5.0.vsix   # then restart VS Code
 code --uninstall-extension local-experiment.fallback-proxy
 ```
 

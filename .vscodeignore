@@ -1,0 +1,6 @@
+**/experiments/**
+**/test/**
+**/*.vsix
+**/*.log
+SECURITY-REVIEW.md
+.gitignore
