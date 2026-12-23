@@ -1,5 +1,26 @@
 # Model Proxy (local VS Code extension, 0.3.0)
 
+> **This code was written by GitHub Copilot in VS Code**, directed by
+> [@niheel](https://github.com/niheel). It is a personal experiment, not an
+> official GitHub, Microsoft, DeepSeek or CommandCode project. Review it before
+> trusting it with your API keys, and read [Security](#security) first.
+
+## Why it exists
+
+- **Thinking and effort on DeepSeek endpoints.** Using DeepSeek's own endpoint
+  as a VS Code custom model, reasoning effort and thinking did not work
+  reliably: chats could fail with HTTP 400 over missing `reasoning_content`
+  (see [microsoft/vscode#344748](https://github.com/microsoft/vscode/issues/344748)).
+- **Limits of the model router.** A route's `model` list moves on only when a
+  model is unavailable, not when a request fails. The proxy adds retries and
+  optional failover underneath the router, without changing which route or
+  model the router picks.
+- **Cost and usage visibility.** A panel shows requests, errors, latency, tokens
+  and estimated cost, to help diagnose problems and tune your model routers and
+  spend. It cannot tell which router route or chat a request came from.
+
+## How it works
+
 A loopback proxy behind your custom endpoint models. Copilot still sees the real
 model, so the effort picker, router effort, thinking display, tools, images,
 context sizes and usage work as usual.
@@ -292,8 +313,14 @@ Acceptance criteria:
 ## Install and uninstall
 
 ```sh
+npm ci
+npx @vscode/vsce package -o model-proxy-0.3.0.vsix
 code --install-extension model-proxy-0.3.0.vsix   # then restart VS Code
 code --uninstall-extension local-experiment.fallback-proxy
 ```
 
 Restore each model's original `url` before uninstalling.
+
+## License
+
+[MIT](LICENSE)
