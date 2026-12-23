@@ -1,0 +1,57 @@
+{
+  "name": "fallback-proxy",
+  "displayName": "Model Proxy (effort, thinking, failover)",
+  "description": "Loopback proxy for custom endpoints: reasoning effort, thinking history repair, retries and failover.",
+  "publisher": "local-experiment",
+  "version": "0.1.0",
+  "engines": {
+    "vscode": "^1.106.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "extension.js",
+  "extensionKind": [
+    "ui"
+  ],
+  "activationEvents": [
+    "onLanguageModelChatProvider:fallbackproxy",
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "languageModelChatProviders": [
+      {
+        "vendor": "fallbackproxy",
+        "displayName": "Fallback Proxy"
+      }
+    ],
+    "commands": [
+      {
+        "command": "modelProxy.status",
+        "title": "Model Proxy: Show Status"
+      },
+      {
+        "command": "modelProxy.openConfig",
+        "title": "Model Proxy: Open Settings (YAML)"
+      },
+      {
+        "command": "modelProxy.openLog",
+        "title": "Model Proxy: Open Log"
+      },
+      {
+        "command": "modelProxy.setKey",
+        "title": "Model Proxy: Set Upstream Key"
+      },
+      {
+        "command": "modelProxy.clearKey",
+        "title": "Model Proxy: Clear Upstream Key"
+      }
+    ]
+  },
+  "scripts": {
+    "test": "node --test test/proxy.test.js test/service.test.js"
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.0"
+  }
+}

@@ -1,0 +1,208 @@
+# Model Proxy (local VS Code extension, 0.1.0)
+
+A loopback proxy behind your custom endpoint models. Copilot still sees the real
+model, so the effort picker, router effort, thinking display, tools, images,
+context sizes and usage work as usual.
+
+```
+Copilot chat -> custom endpoint model (url http://127.0.0.1:47821/<upstream>/v1)
+             -> model proxy -> api.deepseek.com / api.commandcode.ai
+```
+
+## What it does
+
+| Problem found by probing | What the proxy does |
+|---|---|
+| VS Code sends `reasoning_effort` only, and nothing for `none` | DeepSeek: sends `thinking` enabled or disabled. CommandCode: `none` becomes `off`, `minimal` becomes `low`. |
+| DeepSeek returns 400 for history without `reasoning_content` (another model's turns, steps without reasoning) | Fills `""`. If a 400 about reasoning still occurs, retries once with thinking off. |
+| Transient 429/5xx, network errors, silent upstream | Retries before any output; `timeout-seconds` (default 120) limits the wait for the first byte of a stream. |
+| Provider outage | Optional failover to the same model at another upstream. |
+
+Once a reply has started it is never retried: a broken stream is cut so Copilot
+sees a failure and does not take a short answer as complete.
+
+## Settings: `~/.agents/model-proxy/proxy.yaml`
+
+Created on first run; saved changes apply immediately, and a broken edit keeps
+the last good settings.
+
+| Field | Meaning |
+|---|---|
+| `port` | Loopback port, default `47821`. |
+| `upstreams.<name>.url` | Provider base URL (https). |
+| `dialect` | `deepseek`, `commandcode` or `passthrough`. |
+| `model` | This provider's name for the model; needed for failover. |
+| `when-no-effort` | `disabled` (thinking off) or `default` (leave the provider's default). |
+| `retries` | 0 to 5, default 1. |
+| `timeout-seconds` | Wait for a streaming reply to start, default 120. |
+| `fallback` | Upstreams to try after retries fail. |
+
+## Model entry (`chatLanguageModels.json`)
+
+```json
+"url": "http://127.0.0.1:47821/deepseek/v1",
+"thinking": true,
+"supportsReasoningEffort": ["none", "low", "medium", "high", "max"],
+"reasoningEffortFormat": "chat-completions"
+```
+
+Set a default under the group's `settings` (`"reasoningEffort": "high"`):
+with `when-no-effort: disabled`, a request without effort runs without thinking.
+To undo, restore the provider's original `url`.
+
+## Failover
+
+Run **Model Proxy: Set Upstream Key** and store the key of the provider to fall
+back to (kept in VS Code SecretStorage). Failover applies to the configured
+`model` only, and only for a caller key the main provider has accepted since the
+proxy started. The chat keeps showing the original model; the log records
+`failover: true`.
+
+## Commands
+
+`Model Proxy: Show Status`, `Open Settings (YAML)`, `Open Log`,
+`Set Upstream Key`, `Clear Upstream Key`.
+
+## Running
+
+The extension hosts the proxy. With several windows one serves and the others
+take over when it closes. It can also run without VS Code:
+`node lib/service.js` (no failover, since keys live in VS Code). A standalone run
+hands the port to the extension when the extension starts.
+
+The log (`~/.agents/model-proxy/proxy.log`) records upstream, effort, thinking,
+filled and replayed reasoning counts, status and timing. It holds no prompts,
+replies, keys or provider error messages.
+
+## Limits
+
+- If nothing serves the port, models pointed at the proxy fail.
+- VS Code sends the same request for `none` and "no effort".
+- Filled reasoning is empty text: DeepSeek does not see reasoning it never wrote.
+- A provider change in request format needs a dialect update.
+- Re-check after VS Code updates; an upstream fix (microsoft/vscode#345850) may
+  make the filling unnecessary.
+
+## Tests
+
+`npm test`
+
+## Optional: wrapper models
+
+For failover to models a URL proxy cannot reach, such as hosted Copilot models.
+These are a different model to Copilot, so effort, context size and model
+identity are lost; prefer the proxy. Nothing is added unless a YAML file exists.
+
+### Configuration
+
+One YAML file per wrapper model in `~/.agents/fallback-routers/`, named
+`<id>.fallback-router.yaml`. Files are hot-reloaded on save.
+
+```yaml
+# ~/.agents/fallback-routers/deepseek-chain.fallback-router.yaml
+version: 1
+display-name: DeepSeek Chain
+description: CommandCode DeepSeek, then the DeepSeek endpoint, then hosted Sonnet.
+model:
+  - customendpoint/CommandCode/deepseek/deepseek-v4.1-flash
+  - customendpoint/DeepSeek/deepseek-flash
+  - sonnet
+```
+
+Use it from a router by its vendor-qualified id:
+
+```yaml
+routes:
+  - name: explain
+    model:
+      - fallbackproxy/deepseek-chain
+      - mai-code-2-flash
+```
+
+### Fields
+
+| Field | Required | Meaning |
+|---|---|---|
+| `version` | yes | Must be `1`. |
+| `display-name` | no | Name shown in the model picker. Defaults to the file's `<id>`. |
+| `description` | no | Tooltip text. |
+| `model` | yes | Ordered list of model references to try. |
+| `image-input` | no | Advertise image input. Default `true`. |
+| `tool-calling` | no | Advertise tool calling. Default `true`. |
+| `max-input-tokens` | no | Advertised context limit. Default `200000`. |
+| `max-output-tokens` | no | Advertised output limit. Default `16384`. |
+
+Model references accept:
+
+- Router-style ids: `customendpoint/CommandCode/deepseek/deepseek-v4.1-flash`,
+  `customendpoint/DeepSeek/deepseek-flash`, `mai-code-2-flash`.
+- Picker ids: `customendpoint/deepseek/deepseek-v4.1-flash`,
+  `copilot/mai-code-2-flash`, `mai-code-2-flash`.
+- Family shorthand such as `sonnet` (first matching model in the picker list).
+- `simulate-failure`: a test entry that always fails, for exercising failover.
+
+## Behaviour
+
+- Tries each entry in order. Unselectable entries and failures before any
+  output is emitted move to the next entry. If all fail, the last error is
+  thrown.
+- Buffers output until the first usable text or tool call; after output has
+  started it does not retry transparently.
+- Honours cancellation.
+- Logs model ids, outcomes, and timing to `~/.agents/fallback-proxy.log`; it
+  does not log prompts or responses.
+
+## Next version — agent-session debugging
+
+**Status:** Planned; not implemented in 0.0.1.
+
+Make wrapper IDs descriptive enough for routing lines and agent-session logs.
+Use the standard format:
+
+```text
+<route>-<primary>-<fallback>-v1
+```
+
+Examples:
+
+- `explain-deepseek-sonnet-v1`
+- `plan-sonnet-qwen-v1`
+- `visual-hydrogen-neon-v1`
+- `quick-deepseek-mai-v1`
+
+Each wrapper should expose its filename/ID, route, primary model, fallback
+chain, and version so a session footer or log identifies the intended chain
+without opening YAML. The model picker's `display-name` should remain a
+readable human label. Temporary test wrappers may use a clearly non-production
+prefix, but should not be given production-looking route IDs.
+
+Acceptance criteria:
+
+- `fallbackproxy/<id>` uses the standard filename format.
+- Router selection, routing line, session footer, and log entries show the
+  descriptive ID.
+- `display-name` remains readable, while the underlying chain remains
+  inspectable from the ID.
+- Changing only display text does not change the routing behavior.
+
+## Limits of the prototype
+
+- Token counting is approximate (about four characters per token).
+- Advertised capabilities are blanket defaults that can be overridden per file;
+  it does not inspect the chain's real models.
+- Wrapper models expose no reasoning-effort settings, so a router's route
+  `effort` is ignored on this route.
+- Fallback happens only at a request boundary: once a tool call has been
+  returned to the agent, a later turn starts the chain from the primary again.
+- All models go through VS Code's Language Model API using existing
+  entitlements. The extension sees full prompts/responses in memory and keeps
+  nothing.
+
+## Install and uninstall
+
+```sh
+code --install-extension model-proxy-0.1.0.vsix   # then reload the window
+code --uninstall-extension local-experiment.fallback-proxy
+```
+
+Restore each model's original `url` before uninstalling.

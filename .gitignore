@@ -1,0 +1,5 @@
+node_modules/
+*.vsix
+experiments/results/
+*.log
+.DS_Store
