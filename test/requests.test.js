@@ -42,36 +42,31 @@ test('a logged request records its shape but no message text', async (t) => {
   assert.doesNotMatch(JSON.stringify(entries), /private/);
 });
 
-test('panel lists recent requests newest first and follows the log', async (t) => {
+test('panel pages through requests, filters them, and follows the log', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'model-proxy-home-'));
   const dir = path.join(home, '.agents', 'model-proxy');
   const logFile = path.join(dir, 'proxy.log');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'proxy.yaml'), `version: 1\nport: ${await freePort()}\nupstreams:\n  deepseek: { url: "https://api.deepseek.com/v1" }\n`);
   const logged = (upstream, extra) => fs.appendFileSync(logFile, `${JSON.stringify({ at: new Date().toISOString(), upstream, status: 200, ms: 1200, attempt: 0, ...extra })}\n`);
-  logged('first', { effortOut: 'high' });
-  logged('second', { status: 429, thinking: 'disabled' });
+  for (let i = 1; i <= 130; i += 1) {
+    if (i === 130) logged('commandcode', { status: 429, attempt: 1, effortOut: 'off', model: 'deepseek/deepseek-v4.1-flash' });
+    else if (i % 13 === 0) logged('commandcode', { effortOut: 'high', model: 'deepseek/deepseek-v4.1-flash' });
+    else logged('deepseek', { effortOut: 'high', model: 'deepseek-flash' });
+  }
   const realHome = process.env.HOME;
   process.env.HOME = home;
 
-  let rows = [];
+  const posted = [];
+  let receive;
   let provider;
   const vscode = {
-    EventEmitter: class {
-      constructor() { this.listeners = []; this.event = (f) => this.listeners.push(f); }
-      fire() { for (const f of this.listeners) f(); }
-      dispose() {}
-    },
-    TreeItem: class { constructor(label) { this.label = label; } },
-    ThemeIcon: class { constructor(id) { this.id = id; } },
+    EventEmitter: class { constructor() { this.event = () => {}; } fire() {} dispose() {} },
+    Uri: { joinPath: (base, ...parts) => ({ fsPath: path.join(base.fsPath, ...parts) }) },
     lm: { registerLanguageModelChatProvider: () => ({ dispose() {} }) },
     commands: { registerCommand: () => ({ dispose() {} }) },
     window: {
-      registerTreeDataProvider: (id, p) => {
-        provider = p;
-        p.onDidChangeTreeData(() => { rows = p.getChildren(); });
-        return { dispose() {} };
-      },
+      registerWebviewViewProvider: (id, p) => { provider = p; return { dispose() {} }; },
       showInformationMessage() {},
       showWarningMessage() {},
       showErrorMessage() {},
@@ -83,6 +78,7 @@ test('panel lists recent requests newest first and follows the log', async (t) =
   };
   const context = {
     subscriptions: [],
+    extensionUri: { fsPath: path.resolve(__dirname, '..') },
     extension: { packageJSON: { version: 'test' } },
     secrets: { get: async () => undefined },
     globalState: { get: (k, fallback) => fallback, update: async () => {} },
@@ -95,13 +91,64 @@ test('panel lists recent requests newest first and follows the log', async (t) =
   });
 
   require('../extension').activate(context);
-  const requests = () => rows.slice(rows.findIndex((r) => r.label === 'Recent requests') + 1);
-  rows = provider.getChildren();
+  provider.resolveWebviewView({
+    webview: {
+      options: {},
+      cspSource: 'vscode-webview:',
+      html: '',
+      asWebviewUri: (uri) => ({ toString: () => `https://webview.invalid/${path.basename(uri.fsPath)}` }),
+      postMessage: (message) => { posted.push(message); return Promise.resolve(true); },
+      onDidReceiveMessage: (handler) => { receive = handler; return { dispose() {} }; },
+    },
+    onDidDispose: () => ({ dispose() {} }),
+  });
+  const latest = () => posted[posted.length - 1];
+  const ask = (message) => { const before = posted.length; receive(message); return posted.length > before; };
 
-  assert.match(requests()[0].label, /second$/);
-  assert.deepStrictEqual([requests()[0].description, requests()[0].iconPath.id], ['429 · thinking off · 1.2s', 'error']);
-  assert.deepStrictEqual([requests()[1].description, requests()[1].iconPath.id], ['200 · high · 1.2s', 'pass']);
+  // First page: 50 newest of 130.
+  await until(() => latest().status.text === 'Running in this window');
+  let data = latest();
+  assert.deepStrictEqual([data.filter, data.total, data.matched, data.entries.length], ['', 130, 130, 50]);
+  assert.strictEqual(data.entries[0].upstream, 'commandcode');
+  assert.strictEqual(data.entries[0].level, 'error');
+  assert.strictEqual(data.entries[0].summary, '429 · thinking off · 1.2s · retry 1');
+  assert.match(data.entries[0].detail, /Model: deepseek\/deepseek-v4\.1-flash/);
+  assert.strictEqual(data.entries[1].level, 'ok');
 
-  logged('third', {});
-  await until(() => /third$/.test(requests()[0]?.label));
+  // Scrolling or "Load more" asks for the next 50 until all 130 are shown.
+  for (const expected of [100, 130, 130]) {
+    assert.ok(ask({ type: 'more' }));
+    assert.strictEqual(latest().entries.length, expected);
+  }
+
+  // Search looks across all pages, matches every word, and ignores case.
+  assert.ok(ask({ type: 'query', filter: 'commandcode THINKING' }));
+  data = latest();
+  assert.strictEqual(data.filter, 'commandcode THINKING');
+  assert.deepStrictEqual([data.total, data.matched, data.entries.length], [130, 1, 1]);
+  assert.strictEqual(data.entries[0].summary, '429 · thinking off · 1.2s · retry 1');
+
+  ask({ type: 'query', filter: 'commandcode ok' });
+  assert.deepStrictEqual([latest().matched, latest().entries.length], [9, 9]);
+
+  ask({ type: 'query', filter: '429 retry' });
+  assert.deepStrictEqual([latest().matched, latest().entries.length], [1, 1]);
+
+  ask({ type: 'query', filter: 'deepseek-flash ok' });
+  assert.deepStrictEqual([latest().matched, latest().entries.length], [120, 50]);
+
+  ask({ type: 'more' });
+  assert.strictEqual(latest().entries.length, 100);
+
+  ask({ type: 'query', filter: 'nothing-like-this' });
+  assert.deepStrictEqual([latest().matched, latest().entries.length], [0, 0]);
+
+  ask({ type: 'query', filter: '' });
+  data = latest();
+  assert.deepStrictEqual([data.matched, data.entries.length], [130, 50]);
+
+  // A new request in the log shows up on its own.
+  logged('newest', { effortOut: 'medium' });
+  await until(() => latest().total === 131);
+  assert.deepStrictEqual([latest().entries[0].upstream, latest().entries.length], ['newest', 50]);
 });

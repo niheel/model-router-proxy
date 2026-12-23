@@ -1,4 +1,4 @@
-# Model Proxy (local VS Code extension, 0.1.3)
+# Model Proxy (local VS Code extension, 0.2.0)
 
 A loopback proxy behind your custom endpoint models. Copilot still sees the real
 model, so the effort picker, router effort, thinking display, tools, images,
@@ -72,8 +72,14 @@ take over when it closes. It can also run without VS Code:
 hands the port to the extension when the extension starts.
 
 The **Model Proxy** icon in the left bar opens a panel with live status, where
-requests are sent, links to the settings and log, and the last 25 requests
-(hover one for detail).
+requests are sent, links to the settings and log, and a searchable list of
+logged requests, newest first. It shows 50 at a time; scrolling to the bottom or
+pressing **Load more** adds the next 50. The search box filters every matching
+request in the log (not only the loaded ones) as you type: each word must
+appear somewhere in the request's time, provider, model, status, effort or
+recovery flags, such as `commandcode 429` or `thinking off`. Hover a request for
+details; click to open the full log. The list covers the newest 20,000 requests
+in the current log, and new requests appear as they arrive.
 
 Regular windows show **Model Proxy** in the status bar: a plug when a proxy is
 serving, a red warning when none can. Click it for status. The Agents window
@@ -100,6 +106,8 @@ The proxy sees your provider keys and chats. What it does about that:
 - Settings, log and instance secret are readable only by you.
 - Shows an error if another program holds the port, and a warning when the
   settings send chats to a new site.
+- The left-bar panel is a webview whose scripts are limited to the extension's
+  own files; log fields are inserted as text, never as markup.
 
 Still open:
 
@@ -247,7 +255,7 @@ Acceptance criteria:
 ## Install and uninstall
 
 ```sh
-code --install-extension model-proxy-0.1.3.vsix   # then restart VS Code
+code --install-extension model-proxy-0.2.0.vsix   # then restart VS Code
 code --uninstall-extension local-experiment.fallback-proxy
 ```
 

@@ -11,7 +11,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const yaml = require('js-yaml');
-const { startService } = require('./lib/service');
+const { randomBytes } = require('crypto');
+const { startService, MAX_ENTRIES } = require('./lib/service');
 
 const VENDOR = 'fallbackproxy';
 const SUFFIX = '.fallback-router.yaml';
@@ -265,9 +266,10 @@ function createIndicator(context) {
   }
 }
 
-const RECENT = 25;
+const PAGE = 50;
+const PANEL_COMMANDS = { settings: 'modelProxy.openConfig', log: 'modelProxy.openLog' };
 
-function describeRequest(entry) {
+function describeRequest(entry, now = new Date()) {
   const ok = entry.status >= 200 && entry.status < 300;
   const recovered = entry.failover || entry.healed || entry.attempt > 0;
   const off = entry.thinking === 'disabled' || entry.effortOut === 'off';
@@ -275,55 +277,87 @@ function describeRequest(entry) {
   const flags = [entry.attempt > 0 && `retry ${entry.attempt}`, entry.failover && 'failover', entry.healed && 'repaired'].filter(Boolean);
   const after = { user: 'your message', tool: 'a tool result' }[entry.lastRole] || entry.lastRole;
   const seconds = `${(entry.ms / 1000).toFixed(1)}s`;
-  const time = new Date(entry.at).toLocaleTimeString();
-  return {
-    label: `${time} ${entry.upstream}`,
-    description: [entry.status, effort, seconds, ...flags].join(' · '),
-    icon: !ok ? 'error' : recovered ? 'sync' : 'pass',
-    tooltip: [
-      `${time}, ${entry.upstream}`,
-      `Model: ${entry.model || 'none (model list request)'}`,
-      `Result: ${entry.status}${entry.errorCode || entry.errorType ? ` (${entry.errorCode || entry.errorType})` : ''} after ${seconds}`,
-      `Effort: VS Code sent ${entry.effortIn || 'none'}, provider got ${entry.effortOut || 'none'}${entry.thinking ? `, thinking ${entry.thinking}` : ''}`,
-      entry.messages && `Messages: ${entry.messages}${after ? `, sent after ${after}` : ''}`,
-      entry.replayed !== undefined && `Reasoning: ${entry.replayed} replayed, ${entry.backfilled} filled in`,
-      flags.length && `Recovery: ${flags.join(', ')}`,
-    ].filter(Boolean).join('\n'),
-  };
+  const date = new Date(entry.at);
+  const time = date.toDateString() === now.toDateString() ? date.toLocaleTimeString() : `${date.toLocaleDateString()} ${date.toLocaleTimeString()}`;
+  const summary = [entry.status, effort, seconds, ...flags].join(' · ');
+  const detail = [
+    `${time}, ${entry.upstream}`,
+    `Model: ${entry.model || 'none (model list request)'}`,
+    `Result: ${entry.status}${entry.errorCode || entry.errorType ? ` (${entry.errorCode || entry.errorType})` : ''} after ${seconds}`,
+    `Effort: VS Code sent ${entry.effortIn || 'none'}, provider got ${entry.effortOut || 'none'}${entry.thinking ? `, thinking ${entry.thinking}` : ''}`,
+    entry.messages && `Messages: ${entry.messages}${after ? `, sent after ${after}` : ''}`,
+    entry.replayed !== undefined && `Reasoning: ${entry.replayed} replayed, ${entry.backfilled} filled in`,
+    flags.length && `Recovery: ${flags.join(', ')}`,
+  ].filter(Boolean).join('\n');
+  // What the search box matches: only fields already in the log.
+  const search = [time, entry.upstream, entry.model, entry.status, effort, seconds, flags.join(' '), ok ? 'ok success' : 'error failed', entry.errorCode, entry.errorType].filter(Boolean).join(' ').toLowerCase();
+  return { time, upstream: entry.upstream, level: !ok ? 'error' : recovered ? 'recovered' : 'ok', summary, detail, search };
+}
+
+function panelHtml(webview, extensionUri) {
+  const nonce = randomBytes(16).toString('base64');
+  const media = (name) => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', name)).toString();
+  const template = fs.readFileSync(path.join(__dirname, 'media', 'panel.html'), 'utf8');
+  return template
+    .replaceAll('{{cspSource}}', webview.cspSource)
+    .replaceAll('{{nonce}}', nonce)
+    .replaceAll('{{styleUri}}', media('panel.css'))
+    .replaceAll('{{scriptUri}}', media('panel.js'));
 }
 
 // The left-bar panel; like the status bar item, a failure here must not stop the proxy.
 function createPanel(context, service, origins) {
   try {
-    const changed = new vscode.EventEmitter();
-    const row = (label, description, icon, command) => Object.assign(new vscode.TreeItem(label), {
-      description,
-      tooltip: description,
-      iconPath: new vscode.ThemeIcon(icon),
-      command: command && { command, title: label },
-    });
-    context.subscriptions.push(changed, vscode.window.registerTreeDataProvider('modelProxy.panel', {
-      onDidChangeTreeData: changed.event,
-      getTreeItem: (item) => item,
-      getChildren: (parent) => {
-        if (parent) return [];
-        const { state, port, detail, upstreams } = service.status();
-        const healthy = HEALTHY[state];
-        const requests = service.recent(RECENT);
-        return [
-          row(healthy ? healthy[1] : 'Not running', detail || `127.0.0.1:${port}`, healthy ? 'pass' : 'warning'),
-          ...upstreams.map((name) => row(name, origins()[name], 'cloud')),
-          row('Open settings', 'proxy.yaml', 'gear', 'modelProxy.openConfig'),
-          row('Open log', 'proxy.log', 'output', 'modelProxy.openLog'),
-          row('Recent requests', requests.length ? 'newest first' : 'none yet', 'history'),
-          ...requests.map((entry) => {
-            const { label, description, icon, tooltip } = describeRequest(entry);
-            return Object.assign(row(label, description, icon, 'modelProxy.openLog'), { tooltip });
-          }),
-        ];
+    let view;
+    const state = { filter: '', limit: PAGE };
+
+    const push = () => {
+      if (!view) return;
+      const { state: current, port, detail, upstreams } = service.status();
+      const healthy = HEALTHY[current];
+      const now = new Date();
+      const all = service.recent(MAX_ENTRIES).map((entry) => describeRequest(entry, now));
+      const tokens = state.filter.toLowerCase().split(/\s+/).filter(Boolean);
+      const matched = tokens.length ? all.filter((entry) => tokens.every((token) => entry.search.includes(token))) : all;
+      const message = {
+        type: 'data',
+        filter: state.filter,
+        status: { text: healthy ? healthy[1] : 'Not running', detail: detail || `127.0.0.1:${port}`, healthy: Boolean(healthy) },
+        upstreams: upstreams.map((name) => `${name} → ${origins()[name]}`),
+        entries: matched.slice(0, state.limit),
+        total: all.length,
+        matched: matched.length,
+      };
+      Promise.resolve(view.webview.postMessage(message)).catch(() => {});
+    };
+
+    context.subscriptions.push(vscode.window.registerWebviewViewProvider('modelProxy.panel', {
+      resolveWebviewView(webviewView) {
+        view = webviewView;
+        webviewView.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')] };
+        webviewView.webview.html = panelHtml(webviewView.webview, context.extensionUri);
+        webviewView.webview.onDidReceiveMessage((message) => {
+          if (!message || typeof message !== 'object') return;
+          if (message.type === 'ready') push();
+          else if (message.type === 'query' && typeof message.filter === 'string') {
+            const filter = message.filter.slice(0, 200);
+            if (filter !== state.filter) state.limit = PAGE;
+            state.filter = filter;
+            push();
+          } else if (message.type === 'more') {
+            state.limit = Math.min(state.limit + PAGE, MAX_ENTRIES);
+            push();
+          } else if (message.type === 'command' && Object.hasOwn(PANEL_COMMANDS, message.command)) {
+            vscode.commands.executeCommand(PANEL_COMMANDS[message.command]);
+          }
+        });
+        webviewView.onDidDispose?.(() => {
+          if (view === webviewView) view = undefined;
+        });
+        push();
       },
     }));
-    return () => changed.fire();
+    return push;
   } catch {
     return () => {};
   }

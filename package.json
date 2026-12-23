@@ -4,7 +4,7 @@
   "description": "Loopback proxy for custom endpoints: reasoning effort, thinking history repair, retries and failover.",
   "publisher": "local-experiment",
   "icon": "icon.png",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "engines": {
     "vscode": "^1.106.0"
   },
@@ -38,7 +38,8 @@
       "modelProxy": [
         {
           "id": "modelProxy.panel",
-          "name": "Status"
+          "name": "Requests",
+          "type": "webview"
         }
       ]
     },

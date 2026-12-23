@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{cspSource}}; script-src 'nonce-{{nonce}}';">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="{{styleUri}}">
+<title>Model Proxy</title>
+</head>
+<body>
+<header>
+  <input id="filter" type="search" placeholder="Filter: provider, status, model…" aria-label="Filter requests" autocomplete="off" spellcheck="false">
+  <div id="summary" role="status" aria-live="polite"></div>
+</header>
+<main id="scroll">
+  <div id="status" class="card"></div>
+  <ul id="list" aria-label="Requests, newest first"></ul>
+  <div id="empty" hidden></div>
+  <div id="more-row"><button id="more" type="button" hidden>Load more</button></div>
+</main>
+<footer>
+  <button id="open-settings" type="button" class="link">Settings</button>
+  <button id="open-log" type="button" class="link">Open log</button>
+</footer>
+<script nonce="{{nonce}}" src="{{scriptUri}}"></script>
+</body>
+</html>
