@@ -21,8 +21,43 @@ header { padding: 8px 10px 6px; }
   outline: none;
 }
 #filter:focus { border-color: var(--vscode-focusBorder); }
+#ranges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+#ranges button {
+  padding: 1px 6px;
+  cursor: pointer;
+  font-size: 0.85em;
+  color: var(--vscode-foreground);
+  background: transparent;
+  border: 1px solid var(--vscode-button-border, var(--vscode-panel-border, transparent));
+  border-radius: 2px;
+}
+#ranges button.active { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
 #summary { margin-top: 6px; min-height: 1.2em; color: var(--vscode-descriptionForeground); font-size: 0.92em; }
-main { flex: 1; overflow-y: auto; }
+main { flex: 1; overflow-y: auto; min-width: 0; }
+[hidden] { display: none !important; }
+#stats { margin: 0 10px 6px; }
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.stat {
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+}
+.stat .label { color: var(--vscode-descriptionForeground); font-size: 0.8em; overflow-wrap: anywhere; }
+.stat .value { font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stat .sub { color: var(--vscode-descriptionForeground); font-size: 0.8em; }
+.note { margin-top: 4px; color: var(--vscode-descriptionForeground); font-size: 0.85em; }
+h2 { margin: 8px 0 4px; font-size: 0.9em; font-weight: 600; }
+h2.section { margin: 6px 10px 2px; }
+.insights { margin: 0; padding-left: 16px; }
+.insights li { margin-bottom: 2px; }
+.table-wrap { overflow-x: auto; max-width: 100%; }
+table { width: 100%; border-collapse: collapse; font-size: 0.78em; font-variant-numeric: tabular-nums; }
+th, td { padding: 2px 3px; text-align: right; vertical-align: top; }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--vscode-descriptionForeground); font-weight: 600; white-space: nowrap; }
+td .m-up { font-weight: 600; overflow-wrap: anywhere; }
+td .m-name { color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
 .card {
   margin: 0 10px 8px;
   padding: 6px 8px;
@@ -44,6 +79,7 @@ li .upstream { font-weight: 600; overflow: hidden; text-overflow: ellipsis; whit
 li .time { color: var(--vscode-descriptionForeground); font-size: 0.9em; white-space: nowrap; font-variant-numeric: tabular-nums; }
 li .summary { color: var(--vscode-descriptionForeground); font-size: 0.92em; }
 li.error .summary { color: var(--vscode-errorForeground); }
+li .tokens { color: var(--vscode-descriptionForeground); font-size: 0.85em; font-variant-numeric: tabular-nums; }
 #empty { padding: 12px 10px; color: var(--vscode-descriptionForeground); }
 #more-row { display: flex; justify-content: center; padding: 6px 10px 10px; }
 button { font: inherit; }

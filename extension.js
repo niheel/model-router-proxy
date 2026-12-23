@@ -13,6 +13,7 @@ const path = require('path');
 const yaml = require('js-yaml');
 const { randomBytes } = require('crypto');
 const { startService, MAX_ENTRIES } = require('./lib/service');
+const { summarize } = require('./lib/stats');
 
 const VENDOR = 'fallbackproxy';
 const SUFFIX = '.fallback-router.yaml';
@@ -268,6 +269,13 @@ function createIndicator(context) {
 
 const PAGE = 50;
 const PANEL_COMMANDS = { settings: 'modelProxy.openConfig', log: 'modelProxy.openLog' };
+const RANGES = {
+  '1h': { label: '1 hour', ms: 60 * 60 * 1000 },
+  '24h': { label: '24 hours', ms: 24 * 60 * 60 * 1000 },
+  '7d': { label: '7 days', ms: 7 * 24 * 60 * 60 * 1000 },
+  all: { label: 'All' },
+};
+const DEFAULT_RANGE = '24h';
 
 function describeRequest(entry, now = new Date()) {
   const ok = entry.status >= 200 && entry.status < 300;
@@ -280,18 +288,27 @@ function describeRequest(entry, now = new Date()) {
   const date = new Date(entry.at);
   const time = date.toDateString() === now.toDateString() ? date.toLocaleTimeString() : `${date.toLocaleDateString()} ${date.toLocaleTimeString()}`;
   const summary = [entry.status, effort, seconds, ...flags].join(' · ');
+  const number = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+  const tokensIn = number(entry.tokensIn);
+  const tokensOut = number(entry.tokensOut);
+  const tokensCached = number(entry.tokensCached);
+  const tokensReasoning = number(entry.tokensReasoning);
+  const hasTokens = tokensIn !== undefined || tokensOut !== undefined;
+  const tokensLine = hasTokens && `Tokens: ${tokensIn !== undefined ? tokensIn : '?'} in${tokensCached !== undefined ? ` (${tokensCached} cached)` : ''}, ${tokensOut !== undefined ? tokensOut : '?'} out${tokensReasoning !== undefined ? ` (${tokensReasoning} reasoning)` : ''}`;
   const detail = [
     `${time}, ${entry.upstream}`,
     `Model: ${entry.model || 'none (model list request)'}`,
     `Result: ${entry.status}${entry.errorCode || entry.errorType ? ` (${entry.errorCode || entry.errorType})` : ''} after ${seconds}`,
     `Effort: VS Code sent ${entry.effortIn || 'none'}, provider got ${entry.effortOut || 'none'}${entry.thinking ? `, thinking ${entry.thinking}` : ''}`,
+    tokensLine,
+    entry.initiator && `Initiator: ${entry.initiator}${entry.interaction ? ` (${entry.interaction})` : ''}`,
     entry.messages && `Messages: ${entry.messages}${after ? `, sent after ${after}` : ''}`,
     entry.replayed !== undefined && `Reasoning: ${entry.replayed} replayed, ${entry.backfilled} filled in`,
     flags.length && `Recovery: ${flags.join(', ')}`,
   ].filter(Boolean).join('\n');
   // What the search box matches: only fields already in the log.
   const search = [time, entry.upstream, entry.model, entry.status, effort, seconds, flags.join(' '), ok ? 'ok success' : 'error failed', entry.errorCode, entry.errorType].filter(Boolean).join(' ').toLowerCase();
-  return { time, upstream: entry.upstream, level: !ok ? 'error' : recovered ? 'recovered' : 'ok', summary, detail, search };
+  return { time, upstream: entry.upstream, level: !ok ? 'error' : recovered ? 'recovered' : 'ok', summary, detail, search, tokensIn, tokensOut, tokensCached, tokensReasoning };
 }
 
 function panelHtml(webview, extensionUri) {
@@ -309,24 +326,37 @@ function panelHtml(webview, extensionUri) {
 function createPanel(context, service, origins) {
   try {
     let view;
-    const state = { filter: '', limit: PAGE };
+    const state = { filter: '', limit: PAGE, range: DEFAULT_RANGE };
 
     const push = () => {
       if (!view) return;
       const { state: current, port, detail, upstreams } = service.status();
       const healthy = HEALTHY[current];
-      const now = new Date();
-      const all = service.recent(MAX_ENTRIES).map((entry) => describeRequest(entry, now));
+      const now = Date.now();
+      const range = Object.hasOwn(RANGES, state.range) ? state.range : DEFAULT_RANGE;
+      const span = RANGES[range].ms;
+      const since = span === undefined ? undefined : now - span;
+      const recentRaw = service.recent(MAX_ENTRIES);
+      const raw = since === undefined ? recentRaw : recentRaw.filter((entry) => {
+        const at = Date.parse(entry.at);
+        return Number.isFinite(at) && at >= since;
+      });
+      const stats = summarize(raw, { prices: service.prices() });
+      const nowDate = new Date(now);
+      const all = raw.map((entry) => describeRequest(entry, nowDate));
       const tokens = state.filter.toLowerCase().split(/\s+/).filter(Boolean);
       const matched = tokens.length ? all.filter((entry) => tokens.every((token) => entry.search.includes(token))) : all;
       const message = {
         type: 'data',
         filter: state.filter,
+        range,
+        ranges: Object.entries(RANGES).map(([id, r]) => ({ id, label: r.label })),
         status: { text: healthy ? healthy[1] : 'Not running', detail: detail || `127.0.0.1:${port}`, healthy: Boolean(healthy) },
         upstreams: upstreams.map((name) => `${name} → ${origins()[name]}`),
         entries: matched.slice(0, state.limit),
         total: all.length,
         matched: matched.length,
+        stats,
       };
       Promise.resolve(view.webview.postMessage(message)).catch(() => {});
     };
@@ -343,6 +373,14 @@ function createPanel(context, service, origins) {
             const filter = message.filter.slice(0, 200);
             if (filter !== state.filter) state.limit = PAGE;
             state.filter = filter;
+            if (typeof message.range === 'string' && Object.hasOwn(RANGES, message.range) && message.range !== state.range) {
+              state.range = message.range;
+              state.limit = PAGE;
+            }
+            push();
+          } else if (message.type === 'range' && typeof message.range === 'string' && Object.hasOwn(RANGES, message.range)) {
+            if (message.range !== state.range) state.limit = PAGE;
+            state.range = message.range;
             push();
           } else if (message.type === 'more') {
             state.limit = Math.min(state.limit + PAGE, MAX_ENTRIES);

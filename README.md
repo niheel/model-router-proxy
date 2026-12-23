@@ -1,4 +1,4 @@
-# Model Proxy (local VS Code extension, 0.2.0)
+# Model Proxy (local VS Code extension, 0.3.0)
 
 A loopback proxy behind your custom endpoint models. Copilot still sees the real
 model, so the effort picker, router effort, thinking display, tools, images,
@@ -36,6 +36,28 @@ the last good settings.
 | `retries` | 0 to 5, default 1. |
 | `timeout-seconds` | Wait for a streaming reply to start, default 120. |
 | `fallback` | Upstreams to try after retries fail. |
+| `price` | Optional USD cost per 1M tokens: `input`, `cached-input`, `output`, `peak-multiplier` (default 1). Non-negative numbers. |
+
+### Prices
+
+Cost estimates are computed from `price`, or shown as `—` when no price is
+known. When `url` is `https://api.deepseek.com/v1` and `model` is
+`deepseek-flash`, the built-in default is input `0.15`, cached input `0.003`,
+output `0.6`, peak multiplier `2` (USD per 1M tokens; source
+`api-docs.deepseek.com/quick_start/pricing`, read 2026-12-23). A `price` block
+in `proxy.yaml` overrides the default:
+
+```yaml
+upstreams:
+  deepseek:
+    url: https://api.deepseek.com/v1
+    model: deepseek-flash
+    price: { input: 0.15, cached-input: 0.003, output: 0.6, peak-multiplier: 2 }
+```
+
+The peak multiplier applies during 01:00-04:00 and 06:00-10:00 UTC, Monday to
+Friday (holidays ignored), and only when `peak-multiplier` is above 1. Requests
+without usage data or a matching price are counted as unknown instead of zero.
 
 ## Model entry (`chatLanguageModels.json`)
 
@@ -72,14 +94,27 @@ take over when it closes. It can also run without VS Code:
 hands the port to the extension when the extension starts.
 
 The **Model Proxy** icon in the left bar opens a panel with live status, where
-requests are sent, links to the settings and log, and a searchable list of
-logged requests, newest first. It shows 50 at a time; scrolling to the bottom or
-pressing **Load more** adds the next 50. The search box filters every matching
-request in the log (not only the loaded ones) as you type: each word must
-appear somewhere in the request's time, provider, model, status, effort or
-recovery flags, such as `commandcode 429` or `thinking off`. Hover a request for
-details; click to open the full log. The list covers the newest 20,000 requests
-in the current log, and new requests appear as they arrive.
+requests are sent, links to the settings and log, a range selector, spend and
+performance cards, a **By model** table, insights, and a searchable list of
+logged requests, newest first. The range selector (**1 hour**, **24 hours** by
+default, **7 days**, **All**) filters the cards, table, insights and list.
+
+The cards show estimated cost (marked `est.`), requests and user turns, tokens
+in with cached %, tokens out with reasoning %, p50 / p95 latency, and errors /
+retries. Unknown values show as `—`, and a note says how many requests lack
+token data or a price. **Insights** appear when the logs show a pattern worth
+acting on, such as low cache reuse, very large inputs, heavy reasoning, frequent
+provider errors or a large share of cost at peak rates; they are hidden when
+nothing applies.
+
+The request list shows 50 at a time; scrolling to the bottom or pressing **Load
+more** adds the next 50. The search box filters every matching request in the
+selected range (not only the loaded ones) as you type: each word must appear
+somewhere in the request's time, provider, model, status, effort or recovery
+flags, such as `commandcode 429` or `thinking off`. Hover a request for details
+(including tokens and initiator); it also shows tokens in/out. The list covers
+the newest 20,000 requests in the current log, and new requests appear as they
+arrive.
 
 Regular windows show **Model Proxy** in the status bar: a plug when a proxy is
 serving, a red warning when none can. Click it for status. The Agents window
@@ -90,8 +125,10 @@ install it into.
 
 The log (`~/.agents/model-proxy/proxy.log`) records upstream, effort, thinking,
 filled and replayed reasoning counts, message count, last message role, status
-and timing. It holds no prompts,
-replies, keys or provider error messages.
+and timing (first byte `ms` and `totalMs`), token usage from the reply (input,
+cached, output, reasoning), and the `x-initiator` / `x-interaction-type` labels
+when they match `^[\w.-]{1,40}$`. It holds no prompts, replies, keys or provider
+error messages.
 
 ## Security
 
@@ -255,7 +292,7 @@ Acceptance criteria:
 ## Install and uninstall
 
 ```sh
-code --install-extension model-proxy-0.2.0.vsix   # then restart VS Code
+code --install-extension model-proxy-0.3.0.vsix   # then restart VS Code
 code --uninstall-extension local-experiment.fallback-proxy
 ```
 

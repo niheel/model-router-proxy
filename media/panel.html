@@ -10,10 +10,41 @@
 <body>
 <header>
   <input id="filter" type="search" placeholder="Filter: provider, status, model…" aria-label="Filter requests" autocomplete="off" spellcheck="false">
+  <div id="ranges" role="group" aria-label="Time range">
+    <button type="button" data-range="1h">1 hour</button>
+    <button type="button" data-range="24h" class="active" aria-pressed="true">24 hours</button>
+    <button type="button" data-range="7d">7 days</button>
+    <button type="button" data-range="all">All</button>
+  </div>
   <div id="summary" role="status" aria-live="polite"></div>
 </header>
 <main id="scroll">
   <div id="status" class="card"></div>
+  <section id="stats" aria-label="Spend and performance">
+    <div id="cards" class="cards"></div>
+    <div id="note" class="note"></div>
+    <div id="insights-box" hidden>
+      <h2>Insights</h2>
+      <ul id="insights" class="insights"></ul>
+    </div>
+    <h2>By model</h2>
+    <div class="table-wrap">
+      <table id="models">
+        <thead>
+          <tr>
+            <th scope="col">Model</th>
+            <th scope="col">Requests</th>
+            <th scope="col">Tokens</th>
+            <th scope="col">Est. cost</th>
+            <th scope="col">p50</th>
+            <th scope="col">Errors</th>
+          </tr>
+        </thead>
+        <tbody id="models-body"></tbody>
+      </table>
+    </div>
+  </section>
+  <h2 class="section">Requests</h2>
   <ul id="list" aria-label="Requests, newest first"></ul>
   <div id="empty" hidden></div>
   <div id="more-row"><button id="more" type="button" hidden>Load more</button></div>
