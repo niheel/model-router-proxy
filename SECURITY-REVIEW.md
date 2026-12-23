@@ -1,45 +1,37 @@
 # Security review, 2026-12-23
 
 Independent review of the whole repository, focused on the Copilot fallback
-(commit `d22fbb4`). No code has been changed in response yet.
+(commit `d22fbb4`). Both findings were fixed in 0.5.0 before publishing, and a
+second review of the fix found no new vulnerabilities.
 
 | # | Severity | File | Lines | Finding | Confidence | Status |
 |---|---|---|---|---|---|---|
-| 1 | High | `lib/proxy.js` | 252-264, 331-336 | Any valid provider key can use the backups | 9/10 | Open |
-| 2 | Low | `README.md`, packaging | 317-318 | Probe script and tests are packaged | 10/10 | Open |
+| 1 | High | `lib/proxy.js` | 252-264, 331-336 | Any valid provider key can use the backups | 9/10 | Fixed |
+| 2 | Low | `README.md`, packaging | 317-318 | Probe script and tests are packaged | 10/10 | Fixed |
 
-## 1. Any valid provider key can use the backups (High, open)
+(Line numbers refer to `d22fbb4`.)
 
-The proxy treats a key the provider accepts as the owner's key. That only shows
-the caller has *a* working account. An "out of credit" answer is also taken as
-acceptance, so an empty account is enough.
+## 1. Any valid provider key could use the backups (High, fixed)
 
-**Impact:** another local account or sandboxed program that can reach the port
-can get replies from your Copilot model (`copilot-fallback`), at your expense,
-or cause your stored backup key to be used. Browser pages are blocked. The
-reviewer reproduced this with a fake provider and a stand-in for Copilot.
+The proxy treated a key the provider accepted as the owner's key, and an "out of
+credit" answer counted too, so an empty account was enough. Another local
+account or sandboxed program could get replies from the owner's Copilot model or
+use a stored backup key.
 
-**Versions:** `d22fbb4` (0.4.0) adds the empty-account and Copilot cases. Earlier
-versions have a weaker form: a funded account can spend a stored backup key.
+**Fix:** a backup now runs only when the request carries the key VS Code holds
+for that model. The extension has VS Code send a request tagged with a random
+one-time code and compares key hashes. No key is stored. See `lib/verify.js` and
+`test/verify.test.js`.
 
-**Until fixed:** do not set `copilot-fallback`, and store no backup keys.
+Minor limits that remain, both failing safe or short-lived:
 
-**Fix options** (neither stores keys anywhere except VS Code SecretStorage):
+- A replaced or revoked key can stay trusted for up to five minutes.
+- If a check fails during an outage, a following wrong-key request can block
+  backups for about 30 seconds.
 
-- Allow backups only when the incoming key matches one stored for that provider,
-  compared as hashes in constant time. Strongest; one-time key entry.
-- Allow backups only when the connecting process is VS Code. No setup, macOS
-  only, somewhat weaker.
+## 2. Probe script and tests were packaged (Low, fixed)
 
-Either way, add a test where a second valid key gets no backup, and correct the
-README's Security section.
-
-## 2. Probe script and tests are packaged (Low, open)
-
-There is no `.vscodeignore`, so the built extension includes `experiments/` and
-`test/`, although the README says the probe script is not packaged. It only runs
-if started by hand. **Fix:** exclude `experiments/**`, `test/**`, `*.vsix` and
-`*.log`, then rebuild.
+`.vscodeignore` now leaves `experiments/` and `test/` out of the extension.
 
 ## Still open from earlier
 
