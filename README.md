@@ -1,4 +1,4 @@
-# Model Proxy (local VS Code extension, 0.1.1)
+# Model Proxy (local VS Code extension, 0.1.2)
 
 A loopback proxy behind your custom endpoint models. Copilot still sees the real
 model, so the effort picker, router effort, thinking display, tools, images,
@@ -70,6 +70,9 @@ windows (not at macOS login). With several windows one serves and the others
 take over when it closes. It can also run without VS Code:
 `node lib/service.js` (no failover, since keys live in VS Code). A standalone run
 hands the port to the extension when the extension starts.
+
+The **Model Proxy** icon in the left bar opens a panel with live status, where
+requests are sent, and links to the settings and log.
 
 Regular windows show **Model Proxy** in the status bar: a plug when a proxy is
 serving, a red warning when none can. Click it for status. The Agents window
@@ -242,7 +245,7 @@ Acceptance criteria:
 ## Install and uninstall
 
 ```sh
-code --install-extension model-proxy-0.1.1.vsix   # then restart VS Code
+code --install-extension model-proxy-0.1.2.vsix   # then restart VS Code
 code --uninstall-extension local-experiment.fallback-proxy
 ```
 

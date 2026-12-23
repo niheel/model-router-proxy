@@ -265,19 +265,57 @@ function createIndicator(context) {
   }
 }
 
+// The left-bar panel; like the status bar item, a failure here must not stop the proxy.
+function createPanel(context, service, origins) {
+  try {
+    const changed = new vscode.EventEmitter();
+    const row = (label, description, icon, command) => Object.assign(new vscode.TreeItem(label), {
+      description,
+      tooltip: description,
+      iconPath: new vscode.ThemeIcon(icon),
+      command: command && { command, title: label },
+    });
+    context.subscriptions.push(changed, vscode.window.registerTreeDataProvider('modelProxy.panel', {
+      onDidChangeTreeData: changed.event,
+      getTreeItem: (item) => item,
+      getChildren: (parent) => {
+        if (parent) return [];
+        const { state, port, detail, upstreams } = service.status();
+        const healthy = HEALTHY[state];
+        return [
+          row(healthy ? healthy[1] : 'Not running', detail || `127.0.0.1:${port}`, healthy ? 'pass' : 'warning'),
+          ...upstreams.map((name) => row(name, origins()[name], 'cloud')),
+          row('Open settings', 'proxy.yaml', 'gear', 'modelProxy.openConfig'),
+          row('Open log', 'proxy.log', 'output', 'modelProxy.openLog'),
+        ];
+      },
+    }));
+    return () => changed.fire();
+  } catch {
+    return () => {};
+  }
+}
+
 function startProxy(context) {
   let current;
+  let refreshPanel = () => {};
+  const showStatus = createIndicator(context);
   const service = startService({
     version: context.extension.packageJSON.version,
-    onStatus: createIndicator(context),
+    onStatus: (status) => {
+      showStatus(status);
+      refreshPanel();
+    },
     getKey: (upstream, origin) => storedKey(context, upstream, origin),
     onAlert: (message) => vscode.window.showErrorMessage(`Model Proxy: ${message}`),
     onOrigins: (origins) => {
       current = origins;
       watchOrigins(context)(origins);
+      refreshPanel();
     },
   });
   context.subscriptions.push({ dispose: () => service.stop() });
+  refreshPanel = createPanel(context, service, () => current);
 
   const pick = () => vscode.window.showQuickPick(service.upstreams(), { title: 'Model Proxy: upstream' });
   const command = (id, run) => context.subscriptions.push(vscode.commands.registerCommand(id, run));

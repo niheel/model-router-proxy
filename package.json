@@ -4,7 +4,7 @@
   "description": "Loopback proxy for custom endpoints: reasoning effort, thinking history repair, retries and failover.",
   "publisher": "local-experiment",
   "icon": "icon.png",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "engines": {
     "vscode": "^1.106.0"
   },
@@ -25,6 +25,23 @@
     "onStartupFinished"
   ],
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "modelProxy",
+          "title": "Model Proxy",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "modelProxy": [
+        {
+          "id": "modelProxy.panel",
+          "name": "Status"
+        }
+      ]
+    },
     "languageModelChatProviders": [
       {
         "vendor": "fallbackproxy",
@@ -55,7 +72,7 @@
     ]
   },
   "scripts": {
-    "test": "node --test test/proxy.test.js test/service.test.js test/security.test.js test/extension.test.js test/indicator.test.js"
+    "test": "node --test test/proxy.test.js test/service.test.js test/security.test.js test/extension.test.js test/indicator.test.js test/panel.test.js"
   },
   "dependencies": {
     "js-yaml": "^4.1.0"
