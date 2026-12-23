@@ -1,4 +1,4 @@
-# Model Proxy (local VS Code extension, 0.1.0)
+# Model Proxy (local VS Code extension, 0.1.1)
 
 A loopback proxy behind your custom endpoint models. Copilot still sees the real
 model, so the effort picker, router effort, thinking display, tools, images,
@@ -65,10 +65,18 @@ proxy started. The chat keeps showing the original model; the log records
 
 ## Running
 
-The extension hosts the proxy. With several windows one serves and the others
+The extension hosts the proxy and starts with VS Code, in regular and Agents
+windows (not at macOS login). With several windows one serves and the others
 take over when it closes. It can also run without VS Code:
 `node lib/service.js` (no failover, since keys live in VS Code). A standalone run
 hands the port to the extension when the extension starts.
+
+Regular windows show **Model Proxy** in the status bar: a plug when a proxy is
+serving, a red warning when none can. Click it for status. The Agents window
+has no status bar; errors about another program on the port still pop up there.
+
+Extensions install per VS Code profile; this one is only in the profiles you
+install it into.
 
 The log (`~/.agents/model-proxy/proxy.log`) records upstream, effort, thinking,
 filled and replayed reasoning counts, status and timing. It holds no prompts,
@@ -116,8 +124,9 @@ Still open:
 ## Source and deployment
 
 This repository is the source. The installed extension under
-`~/.vscode/extensions/local-experiment.fallback-proxy-0.1.0` is a copy; after a
-change, package and install it again, or copy the changed files across.
+`~/.vscode/extensions/local-experiment.fallback-proxy-<version>` is a copy; after
+a change, package (`npx @vscode/vsce package`) and install it again. `icon.png`
+is rendered from `icon.svg`.
 
 ## Optional: wrapper models
 
@@ -233,7 +242,7 @@ Acceptance criteria:
 ## Install and uninstall
 
 ```sh
-code --install-extension model-proxy-0.1.0.vsix   # then reload the window
+code --install-extension model-proxy-0.1.1.vsix   # then restart VS Code
 code --uninstall-extension local-experiment.fallback-proxy
 ```
 

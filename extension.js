@@ -238,10 +238,38 @@ function watchOrigins(context) {
   };
 }
 
+const HEALTHY = {
+  starting: ['$(sync~spin)', 'Starting'],
+  serving: ['$(plug)', 'Running in this window'],
+  standby: ['$(plug)', 'Served by another window or process'],
+};
+
+// The icon is cosmetic, so a failure here must not stop the proxy.
+function createIndicator(context) {
+  try {
+    const item = vscode.window.createStatusBarItem('modelProxy.indicator', vscode.StatusBarAlignment.Right);
+    item.name = 'Model Proxy';
+    item.command = 'modelProxy.status';
+    context.subscriptions.push(item);
+    const update = ({ state, detail }) => {
+      const [icon, text] = HEALTHY[state] || ['$(warning)', 'Not running'];
+      item.text = `${icon} Model Proxy`;
+      item.tooltip = detail ? `${text}: ${detail}` : text;
+      item.backgroundColor = HEALTHY[state] ? undefined : new vscode.ThemeColor('statusBarItem.errorBackground');
+    };
+    update({ state: 'starting' });
+    item.show();
+    return update;
+  } catch {
+    return () => {};
+  }
+}
+
 function startProxy(context) {
   let current;
   const service = startService({
     version: context.extension.packageJSON.version,
+    onStatus: createIndicator(context),
     getKey: (upstream, origin) => storedKey(context, upstream, origin),
     onAlert: (message) => vscode.window.showErrorMessage(`Model Proxy: ${message}`),
     onOrigins: (origins) => {

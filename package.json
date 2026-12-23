@@ -3,7 +3,8 @@
   "displayName": "Model Proxy (effort, thinking, failover)",
   "description": "Loopback proxy for custom endpoints: reasoning effort, thinking history repair, retries and failover.",
   "publisher": "local-experiment",
-  "version": "0.1.0",
+  "icon": "icon.png",
+  "version": "0.1.1",
   "engines": {
     "vscode": "^1.106.0"
   },
@@ -14,6 +15,11 @@
   "extensionKind": [
     "ui"
   ],
+  "capabilities": {
+    "agentsWindow": {
+      "supported": true
+    }
+  },
   "activationEvents": [
     "onLanguageModelChatProvider:fallbackproxy",
     "onStartupFinished"
@@ -49,7 +55,7 @@
     ]
   },
   "scripts": {
-    "test": "node --test test/proxy.test.js test/service.test.js test/security.test.js test/extension.test.js"
+    "test": "node --test test/proxy.test.js test/service.test.js test/security.test.js test/extension.test.js test/indicator.test.js"
   },
   "dependencies": {
     "js-yaml": "^4.1.0"
