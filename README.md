@@ -74,6 +74,32 @@ The log (`~/.agents/model-proxy/proxy.log`) records upstream, effort, thinking,
 filled and replayed reasoning counts, status and timing. It holds no prompts,
 replies, keys or provider error messages.
 
+## Security
+
+The proxy sees your provider keys and chats. What it does about that:
+
+- Listens on `127.0.0.1` only, refuses browser requests, and forwards just chat
+  `POST` and models `GET`.
+- A stored failover key is sent only to the site it was saved for, and only for
+  a caller key the main provider has accepted for a chat.
+- Redirects to another site are refused; extra headers are not passed to the
+  failover provider.
+- Settings, log and instance secret are readable only by you.
+- Shows an error if another program holds the port, and a warning when the
+  settings send chats to a new site.
+
+Still open:
+
+- **Port takeover (high).** VS Code sends your key to whatever listens on the
+  port. While nothing of yours is listening, for example after a reboot before
+  VS Code loads the extension, another local account or sandboxed program could
+  take it. Detection warns you; it cannot stop the first request. On a shared
+  Mac, or if in doubt, restore the providers' own `url` values.
+- Anything that can edit your files (including an AI agent) can change where
+  models send requests, here or in `chatLanguageModels.json`.
+- `experiments/probe-server.js` makes real calls with whatever key is sent to
+  it. It is not packaged; run it only for testing.
+
 ## Limits
 
 - If nothing serves the port, models pointed at the proxy fail.
