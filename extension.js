@@ -14,6 +14,7 @@ const yaml = require('js-yaml');
 const { randomBytes } = require('crypto');
 const { startService, MAX_ENTRIES } = require('./lib/service');
 const { summarize } = require('./lib/stats');
+const { createCopilot } = require('./lib/copilot');
 
 const VENDOR = 'fallbackproxy';
 const SUFFIX = '.fallback-router.yaml';
@@ -407,6 +408,7 @@ function startProxy(context) {
   const showStatus = createIndicator(context);
   const service = startService({
     version: context.extension.packageJSON.version,
+    copilot: createCopilot(vscode),
     onStatus: (status) => {
       showStatus(status);
       refreshPanel();

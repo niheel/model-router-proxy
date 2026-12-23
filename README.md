@@ -1,4 +1,4 @@
-# Model Proxy (local VS Code extension, 0.3.0)
+# Model Proxy (local VS Code extension, 0.4.0)
 
 > **This code was written by GitHub Copilot in VS Code**, directed by
 > [@niheel](https://github.com/niheel). It is a personal experiment, not an
@@ -95,6 +95,19 @@ To undo, restore the provider's original `url`.
 
 ## Failover
 
+**Copilot as last resort.** Add `copilot-fallback: <Copilot model>` to an
+upstream (with its `model`) and, when the provider is down or out of credit, the
+extension answers with that GitHub Copilot model. It needs no stored key, spends
+Copilot credits, and runs only inside VS Code. The chat keeps showing your
+original model; the panel shows `copilot`. VS Code may ask once to let the
+extension use Copilot models. A conversation too long for the Copilot model
+returns the provider's error instead. Copilot replies carry no token counts.
+
+"Out of credit" means HTTP 402, or a 400/403/429 whose error code says so (Z.AI
+`1113`/`1308`/`1310`, `insufficient_quota`, Alibaba `Arrearage` and allocation
+quota codes).
+
+**Another provider first.** Entries in `fallback` are tried before Copilot.
 Run **Model Proxy: Set Upstream Key** and store the key of the provider to fall
 back to (kept in VS Code SecretStorage). Failover applies to the configured
 `model` only, and only for a caller key the main provider has accepted since the
@@ -314,8 +327,8 @@ Acceptance criteria:
 
 ```sh
 npm ci
-npx @vscode/vsce package -o model-proxy-0.3.0.vsix
-code --install-extension model-proxy-0.3.0.vsix   # then restart VS Code
+npx @vscode/vsce package -o model-proxy-0.4.0.vsix
+code --install-extension model-proxy-0.4.0.vsix   # then restart VS Code
 code --uninstall-extension local-experiment.fallback-proxy
 ```
 
