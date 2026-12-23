@@ -158,6 +158,37 @@ test('old configs load unchanged and the DeepSeek default price is applied only 
   assert.throws(() => parseConfig('version: 1\nport: 0\nupstreams:\n  a:\n    url: "https://models.example/v1"\n    price: { input: -1, cached-input: 0, output: 1 }\n'), /non-negative/);
 });
 
+test('built-in list prices apply to matching endpoint and model only', () => {
+  const config = parseConfig(`version: 1
+port: 0
+upstreams:
+  cc-ds: { url: "https://api.commandcode.ai/provider/v1", model: "deepseek/deepseek-v4.1-flash" }
+  cc-glm: { url: "https://api.commandcode.ai/provider/v1", model: "z-ai/glm-5.3-flash" }
+  glm-54: { url: "https://api.z.ai/api/coding/paas/v4", model: "glm-5.4" }
+  glm-53: { url: "https://api.z.ai/api/coding/paas/v4", model: "glm-5.3" }
+  glm-53-flash: { url: "https://api.z.ai/api/coding/paas/v4", model: "glm-5.3-flash" }
+  qwen-max: { url: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", model: "qwen4-max" }
+  qwen-flash: { url: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", model: "qwen3.8-flash" }
+  unknown-model: { url: "https://api.z.ai/api/coding/paas/v4", model: "glm-4.5" }
+  other-host: { url: "https://models.example/v1", model: "qwen4-max" }
+  proto-model: { url: "https://api.z.ai/api/coding/paas/v4", model: "toString" }
+`);
+  const price = (name) => config.upstreams[name].price;
+  const model = (name) => config.upstreams[name].priceModel;
+  assert.deepStrictEqual(price('cc-ds'), { input: 0.15, cachedInput: 0.003, output: 0.6, peakMultiplier: 2 });
+  assert.deepStrictEqual(price('cc-glm'), { input: 0.15, cachedInput: 0.03, output: 0.5, peakMultiplier: 1 });
+  assert.deepStrictEqual(price('glm-54'), { input: 1.4, cachedInput: 0.26, output: 4.4, peakMultiplier: 1 });
+  assert.deepStrictEqual(price('glm-53'), { input: 1.4, cachedInput: 0.26, output: 4.4, peakMultiplier: 1 });
+  assert.deepStrictEqual(price('glm-53-flash'), { input: 0.15, cachedInput: 0.03, output: 0.5, peakMultiplier: 1 });
+  assert.deepStrictEqual(price('qwen-max'), { input: 1.5, cachedInput: 0.075, output: 4.5, peakMultiplier: 1 });
+  assert.deepStrictEqual(price('qwen-flash'), { input: 0.15, cachedInput: 0.016, output: 0.47, peakMultiplier: 1 });
+  assert.strictEqual(price('unknown-model'), undefined);
+  assert.strictEqual(price('other-host'), undefined);
+  assert.strictEqual(price('proto-model'), undefined);
+  assert.strictEqual(model('proto-model'), undefined);
+  assert.strictEqual(model('qwen-max'), 'qwen4-max');
+});
+
 test('summarize counts usage, latency, errors, recovery and cost with peak pricing', () => {
   const prices = {
     'deepseek/deepseek-flash': { input: 1, 'cached-input': 0.1, output: 2, 'peak-multiplier': 2 },

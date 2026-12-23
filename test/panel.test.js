@@ -102,3 +102,81 @@ test('left-bar panel is a locked-down webview with live status and links', async
   receive({ type: 'command', command: 'log' });
   assert.deepStrictEqual(executed, ['modelProxy.openLog']);
 });
+
+test('the refresh button asks the panel to re-read the log right away', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'model-proxy-home-'));
+  const dir = path.join(home, '.agents', 'model-proxy');
+  fs.mkdirSync(dir, { recursive: true });
+  const port = await freePort();
+  fs.writeFileSync(path.join(dir, 'proxy.yaml'), `version: 1\nport: ${port}\nupstreams:\n  deepseek: { url: "https://api.deepseek.com/v1", model: deepseek-flash }\n`);
+  const realHome = process.env.HOME;
+  process.env.HOME = home;
+
+  let provider;
+  const vscode = {
+    EventEmitter: class { constructor() { this.event = () => {}; } fire() {} dispose() {} },
+    Uri: { joinPath: (base, ...parts) => ({ fsPath: path.join(base.fsPath, ...parts) }) },
+    lm: { registerLanguageModelChatProvider: () => ({ dispose() {} }) },
+    commands: { registerCommand: () => ({ dispose() {} }), executeCommand: () => {} },
+    window: {
+      registerWebviewViewProvider: (id, p) => { if (id === 'modelProxy.panel') provider = p; return { dispose() {} }; },
+      showInformationMessage() {},
+      showWarningMessage() {},
+      showErrorMessage() {},
+    },
+  };
+  const load = Module._load;
+  Module._load = function stub(request, ...rest) {
+    return request === 'vscode' ? vscode : load.call(this, request, ...rest);
+  };
+  const context = {
+    subscriptions: [],
+    extensionUri: { fsPath: path.resolve(__dirname, '..') },
+    extension: { packageJSON: { version: 'test' } },
+    secrets: { get: async () => undefined },
+    globalState: { get: (k, fallback) => fallback, update: async () => {} },
+  };
+  const fresh = () => {
+    for (const file of ['../extension', '../lib/service']) delete require.cache[require.resolve(file)];
+  };
+  fresh();
+  t.after(() => {
+    for (const s of context.subscriptions) s.dispose();
+    Module._load = load;
+    fresh();
+    process.env.HOME = realHome;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  require('../extension').activate(context);
+  const posted = [];
+  let receive;
+  const view = {
+    webview: {
+      options: {},
+      cspSource: 'vscode-webview:',
+      html: '',
+      asWebviewUri: (uri) => ({ toString: () => `https://webview.invalid/${path.basename(uri.fsPath)}` }),
+      postMessage: (message) => { posted.push(message); return Promise.resolve(true); },
+      onDidReceiveMessage: (handler) => { receive = handler; return { dispose() {} }; },
+    },
+    onDidDispose: () => ({ dispose() {} }),
+  };
+  provider.resolveWebviewView(view);
+  assert.match(view.webview.html, /id="refresh"/);
+  await until(() => posted.some((m) => m.status.text === 'Running in this window'));
+
+  // Most recent 05:00 UTC: off-peak on every day (peak is 01-04/06-10 UTC weekdays)
+  // and always inside the panel's default 24-hour range, so the cost is stable.
+  const at = new Date();
+  at.setUTCHours(5, 0, 0, 0);
+  if (at.getTime() > Date.now()) at.setUTCDate(at.getUTCDate() - 1);
+  const entry = { at: at.toISOString(), pid: 1, upstream: 'deepseek', model: 'deepseek-flash', status: 200, initiator: 'user', tokensIn: 1000000, tokensCached: 0, tokensOut: 1000000, ms: 100, totalMs: 200 };
+  fs.appendFileSync(path.join(dir, 'proxy.log'), `${JSON.stringify(entry)}\n`);
+  const before = posted.length;
+  receive({ type: 'refresh' });
+  assert.strictEqual(posted.length, before + 1, 'refresh posts immediately, without waiting for the log watcher');
+  const data = posted[posted.length - 1];
+  assert.strictEqual(data.stats.totals.requests, 1);
+  assert.ok(Math.abs(data.stats.totals.cost - 0.75) < 1e-9, `cost ${data.stats.totals.cost}`);
+});

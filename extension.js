@@ -425,6 +425,9 @@ function createPanel(context, service, origins) {
           if (message.type === 'ready') {
             push();
             refreshCopilot();
+          } else if (message.type === 'refresh') {
+            push();
+            refreshCopilot();
           } else if (message.type === 'query' && typeof message.filter === 'string') {
             const filter = message.filter.slice(0, 200);
             if (filter !== state.filter) state.limit = PAGE;

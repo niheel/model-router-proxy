@@ -232,6 +232,10 @@
     });
   }
 
+  document.getElementById('refresh')?.addEventListener('click', () => {
+    waiting = false;
+    vscode.postMessage({ type: 'refresh' });
+  });
   more.addEventListener('click', () => { if (!waiting) askMore(); });
   main.addEventListener('scroll', () => {
     if (!current || waiting || current.entries.length >= current.matched) return;

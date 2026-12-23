@@ -62,11 +62,25 @@ the last good settings.
 ### Prices
 
 Cost estimates are computed from `price`, or shown as `—` when no price is
-known. When `url` is `https://api.deepseek.com/v1` and `model` is
-`deepseek-flash`, the built-in default is input `0.15`, cached input `0.003`,
-output `0.6`, peak multiplier `2` (USD per 1M tokens; source
-`api-docs.deepseek.com/quick_start/pricing`, read 2026-12-23). A `price` block
-in `proxy.yaml` overrides the default:
+known. Built-in defaults apply when both the endpoint's host and `model` match
+(USD per 1M tokens, read 2026-12-23):
+
+| Endpoint host | Model | Input | Cached input | Output | Peak multiplier | Source |
+|---|---|---|---|---|---|---|
+| `api.deepseek.com` | `deepseek-flash` | 0.15 | 0.003 | 0.6 | 2 | `api-docs.deepseek.com/quick_start/pricing` |
+| `api.commandcode.ai` | `deepseek/deepseek-v4.1-flash` | 0.15 | 0.003 | 0.6 | 2 | `commandcode.ai/docs/resources/pricing-limits` |
+| `api.commandcode.ai` | `z-ai/glm-5.3-flash` | 0.15 | 0.03 | 0.5 | 1 | `commandcode.ai/docs/resources/pricing-limits` |
+| `api.z.ai` | `glm-5.4` | 1.4 | 0.26 | 4.4 | 1 | `docs.z.ai/guides/overview/pricing` |
+| `api.z.ai` | `glm-5.3` | 1.4 | 0.26 | 4.4 | 1 | `docs.z.ai/guides/overview/pricing` |
+| `api.z.ai` | `glm-5.3-flash` | 0.15 | 0.03 | 0.5 | 1 | `docs.z.ai/guides/overview/pricing` |
+| `token-plan.ap-southeast-1.maas.aliyuncs.com` | `qwen4-max` | 1.5 | 0.075 | 4.5 | 1 | `alibabacloud.com/help/en/model-studio/model-pricing` |
+| `token-plan.ap-southeast-1.maas.aliyuncs.com` | `qwen3.8-flash` | 0.15 | 0.016 | 0.47 | 1 | `alibabacloud.com/help/en/model-studio/model-pricing` |
+
+Command Code bills at underlying list rates, with the same peak hours as
+DeepSeek; the token-plan host is Alibaba's subscription endpoint, so its rows
+estimate cost at Model Studio's Singapore (International) list prices rather
+than the credits actually deducted. A `price` block in `proxy.yaml` overrides
+the default:
 
 ```yaml
 upstreams:
@@ -151,7 +165,9 @@ requests are sent, configured Copilot backups (allowed or not yet), links to the
 settings and log, a range selector, spend and performance cards, a **By model**
 table, insights, and a searchable list of logged requests, newest first. The
 range selector (**1 hour**, **24 hours** by default, **7 days**, **All**)
-filters the cards, table, insights and list.
+filters the cards, table, insights and list. The panel updates itself as
+`proxy.log` grows; **Refresh** re-reads the log, prices and Copilot access on
+demand.
 
 The cards show estimated cost (marked `est.`), Copilot units separately from the
 USD estimate (never added to it), requests and user turns, tokens in with cached
