@@ -1,4 +1,4 @@
-# Model Proxy (local VS Code extension, 0.5.0)
+# Model Proxy (local VS Code extension, 0.6.0)
 
 > **This code was written by GitHub Copilot in VS Code**, directed by
 > [@niheel](https://github.com/niheel). It is a personal experiment, not an
@@ -100,8 +100,20 @@ upstream (with its `model`) and, when the provider is down or out of credit, the
 extension answers with that GitHub Copilot model. It needs no stored key, spends
 Copilot credits, and runs only inside VS Code. The chat keeps showing your
 original model; the panel shows `copilot`. VS Code may ask once to let the
-extension use Copilot models. A conversation too long for the Copilot model
-returns the provider's error instead. Copilot replies carry no token counts.
+extension use Copilot models; run **Model Proxy: Allow Copilot Backup** to ask
+now with one tiny request per configured backup model, and the panel shows each
+as allowed or not yet. A conversation too long for the Copilot model returns
+the provider's error instead.
+
+For a backup answer the proxy forwards the picked reasoning effort
+(`low`/`medium`/`high`/`xhigh`/`max`; `none`, `minimal` or absent becomes
+`low`), requests thinking and shows it as `reasoning_content`, and forwards
+Copilot usage as tokens and `copilotUnits` (Copilot nano AIU divided by 1e9).
+These use VS Code APIs that are undocumented and may change; if one is missing
+the backup still answers. When a streamed request carries tools, the first
+content is a note such as
+`> Answered by mai-code-2-flash (GitHub Copilot): deepseek is out of credit.`
+(or `is unavailable.`), added once per user turn.
 
 "Out of credit" means HTTP 402, or a 400/403/429 whose error code says so (Z.AI
 `1113`/`1308`/`1310`, `insufficient_quota`, Alibaba `Arrearage` and allocation
@@ -123,7 +135,7 @@ showing the original model; the log records `failover: true`.
 ## Commands
 
 `Model Proxy: Show Status`, `Open Settings (YAML)`, `Open Log`,
-`Set Upstream Key`, `Clear Upstream Key`.
+`Set Upstream Key`, `Clear Upstream Key`, `Allow Copilot Backup`.
 
 ## Running
 
@@ -134,15 +146,17 @@ take over when it closes. It can also run without VS Code:
 hands the port to the extension when the extension starts.
 
 The **Model Proxy** icon in the left bar opens a panel with live status, where
-requests are sent, links to the settings and log, a range selector, spend and
-performance cards, a **By model** table, insights, and a searchable list of
-logged requests, newest first. The range selector (**1 hour**, **24 hours** by
-default, **7 days**, **All**) filters the cards, table, insights and list.
+requests are sent, configured Copilot backups (allowed or not yet), links to the
+settings and log, a range selector, spend and performance cards, a **By model**
+table, insights, and a searchable list of logged requests, newest first. The
+range selector (**1 hour**, **24 hours** by default, **7 days**, **All**)
+filters the cards, table, insights and list.
 
-The cards show estimated cost (marked `est.`), requests and user turns, tokens
-in with cached %, tokens out with reasoning %, p50 / p95 latency, and errors /
-retries. Unknown values show as `—`, and a note says how many requests lack
-token data or a price. **Insights** appear when the logs show a pattern worth
+The cards show estimated cost (marked `est.`), Copilot units separately from the
+USD estimate (never added to it), requests and user turns, tokens in with cached
+%, tokens out with reasoning %, p50 / p95 latency, and errors / retries. Unknown
+values show as `—`, and a note says how many requests lack token data or a
+price. **Insights** appear when the logs show a pattern worth
 acting on, such as low cache reuse, very large inputs, heavy reasoning, frequent
 provider errors or a large share of cost at peak rates; they are hidden when
 nothing applies.
@@ -166,9 +180,9 @@ install it into.
 The log (`~/.agents/model-proxy/proxy.log`) records upstream, effort, thinking,
 filled and replayed reasoning counts, message count, last message role, status
 and timing (first byte `ms` and `totalMs`), token usage from the reply (input,
-cached, output, reasoning), and the `x-initiator` / `x-interaction-type` labels
-when they match `^[\w.-]{1,40}$`. It holds no prompts, replies, keys or provider
-error messages.
+cached, output, reasoning), `copilotUnits` for Copilot backups (nano AIU divided
+by 1e9), and the `x-initiator` / `x-interaction-type` labels when they match
+`^[\w.-]{1,40}$`. It holds no prompts, replies, keys or provider error messages.
 
 ## Security
 
@@ -334,8 +348,8 @@ Acceptance criteria:
 
 ```sh
 npm ci
-npx @vscode/vsce package -o model-proxy-0.5.0.vsix
-code --install-extension model-proxy-0.5.0.vsix   # then restart VS Code
+npx @vscode/vsce package -o model-proxy-0.6.0.vsix
+code --install-extension model-proxy-0.6.0.vsix   # then restart VS Code
 code --uninstall-extension local-experiment.fallback-proxy
 ```
 

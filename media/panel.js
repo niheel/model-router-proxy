@@ -43,6 +43,18 @@
     return `$${n.toFixed(4)}`;
   }
 
+  function fmtUnits(value) {
+    const n = num(value);
+    if (n === undefined) return DASH;
+    if (n === 0) return '0';
+    if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+    if (n >= 1e4) return `${(n / 1e3).toFixed(0)}k`;
+    if (n >= 1000) return `${(n / 1e3).toFixed(1)}k`;
+    if (n < 0.01) return '<0.01';
+    if (n >= 100) return n.toFixed(0);
+    return n.toFixed(2);
+  }
+
   function fmtPct(value) {
     const n = num(value);
     return n === undefined ? DASH : `${Math.round(n)}%`;
@@ -88,6 +100,7 @@
     const fragment = document.createDocumentFragment();
     fragment.append(
       statCard('est. cost', fmtCost(totals.cost)),
+      statCard('Copilot units', fmtUnits(totals.copilotUnits), 'separate from USD'),
       statCard('requests / user turns', `${totals.requests} / ${totals.userTurns}`),
       statCard('tokens in', hasUsage ? fmtTokens(totals.tokensIn) : DASH, `cached ${fmtPct(totals.cachedPct)}`),
       statCard('tokens out', hasUsage ? fmtTokens(totals.tokensOut) : DASH, `reasoning ${fmtPct(totals.reasoningPct)}`),
@@ -124,7 +137,7 @@
     if (!Array.isArray(rows) || rows.length === 0) {
       const tr = document.createElement('tr');
       const td = cell('No requests in this range.');
-      td.colSpan = 6;
+      td.colSpan = 7;
       tr.append(td);
       fragment.append(tr);
       modelsBody.replaceChildren(fragment);
@@ -143,6 +156,7 @@
         cell(String(row.requests)),
         cell(tokens, tokensTitle),
         cell(fmtCost(row.cost)),
+        cell(fmtUnits(row.copilotUnits)),
         cell(fmtMs(row.p50)),
         cell(String(row.errors)),
       );
@@ -167,7 +181,8 @@
     }
 
     statusBox.className = msg.status.healthy ? 'card' : 'card bad';
-    statusBox.replaceChildren(div('title', msg.status.text), div('detail', msg.status.detail), ...msg.upstreams.map((u) => div('up', u)));
+    const backups = (Array.isArray(msg.copilot) ? msg.copilot : []).map(({ model, allowed }) => div('up', `Copilot backup ${model}: ${allowed ? 'allowed' : 'not yet'}`));
+    statusBox.replaceChildren(div('title', msg.status.text), div('detail', msg.status.detail), ...msg.upstreams.map((u) => div('up', u)), ...backups);
 
     const stats = msg.stats || {};
     renderCards(stats.totals || {});

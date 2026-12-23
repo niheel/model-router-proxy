@@ -9,7 +9,7 @@
     "url": "https://github.com/niheel/model-router-proxy.git"
   },
   "icon": "icon.png",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "engines": {
     "vscode": "^1.106.0"
   },
@@ -74,11 +74,15 @@
       {
         "command": "modelProxy.clearKey",
         "title": "Model Proxy: Clear Upstream Key"
+      },
+      {
+        "command": "modelProxy.allowCopilot",
+        "title": "Model Proxy: Allow Copilot Backup"
       }
     ]
   },
   "scripts": {
-    "test": "node --test test/proxy.test.js test/service.test.js test/security.test.js test/extension.test.js test/indicator.test.js test/panel.test.js test/requests.test.js test/usage.test.js test/copilot.test.js test/verify.test.js"
+    "test": "node --test test/proxy.test.js test/service.test.js test/security.test.js test/extension.test.js test/indicator.test.js test/panel.test.js test/requests.test.js test/usage.test.js test/copilot.test.js test/verify.test.js test/backup.test.js"
   },
   "dependencies": {
     "js-yaml": "^4.1.0"

@@ -14,7 +14,7 @@ const yaml = require('js-yaml');
 const { randomBytes } = require('crypto');
 const { startService, MAX_ENTRIES } = require('./lib/service');
 const { summarize } = require('./lib/stats');
-const { createCopilot, createProbe } = require('./lib/copilot');
+const { createCopilot, createProbe, checkCopilotAccess, requestCopilotAccess } = require('./lib/copilot');
 
 const VENDOR = 'fallbackproxy';
 const SUFFIX = '.fallback-router.yaml';
@@ -294,6 +294,7 @@ function describeRequest(entry, now = new Date()) {
   const tokensOut = number(entry.tokensOut);
   const tokensCached = number(entry.tokensCached);
   const tokensReasoning = number(entry.tokensReasoning);
+  const copilotUnits = number(entry.copilotUnits);
   const hasTokens = tokensIn !== undefined || tokensOut !== undefined;
   const tokensLine = hasTokens && `Tokens: ${tokensIn !== undefined ? tokensIn : '?'} in${tokensCached !== undefined ? ` (${tokensCached} cached)` : ''}, ${tokensOut !== undefined ? tokensOut : '?'} out${tokensReasoning !== undefined ? ` (${tokensReasoning} reasoning)` : ''}`;
   const detail = [
@@ -302,6 +303,7 @@ function describeRequest(entry, now = new Date()) {
     `Result: ${entry.status}${entry.errorCode || entry.errorType ? ` (${entry.errorCode || entry.errorType})` : ''} after ${seconds}`,
     `Effort: VS Code sent ${entry.effortIn || 'none'}, provider got ${entry.effortOut || 'none'}${entry.thinking ? `, thinking ${entry.thinking}` : ''}`,
     tokensLine,
+    copilotUnits !== undefined && `Copilot units: ${copilotUnits} (separate from USD estimate)`,
     entry.initiator && `Initiator: ${entry.initiator}${entry.interaction ? ` (${entry.interaction})` : ''}`,
     entry.messages && `Messages: ${entry.messages}${after ? `, sent after ${after}` : ''}`,
     entry.replayed !== undefined && `Reasoning: ${entry.replayed} replayed, ${entry.backfilled} filled in`,
@@ -327,6 +329,8 @@ function panelHtml(webview, extensionUri) {
 function createPanel(context, service, origins) {
   try {
     let view;
+    let copilot = [];
+    let refreshingCopilot = false;
     const state = { filter: '', limit: PAGE, range: DEFAULT_RANGE };
 
     const push = () => {
@@ -354,12 +358,29 @@ function createPanel(context, service, origins) {
         ranges: Object.entries(RANGES).map(([id, r]) => ({ id, label: r.label })),
         status: { text: healthy ? healthy[1] : 'Not running', detail: detail || `127.0.0.1:${port}`, healthy: Boolean(healthy) },
         upstreams: upstreams.map((name) => `${name} → ${origins()[name]}`),
+        copilot: copilot.slice(),
         entries: matched.slice(0, state.limit),
         total: all.length,
         matched: matched.length,
         stats,
       };
       Promise.resolve(view.webview.postMessage(message)).catch(() => {});
+    };
+
+    const refreshCopilot = async () => {
+      if (!view || refreshingCopilot) return;
+      refreshingCopilot = true;
+      try {
+        const next = await checkCopilotAccess(vscode, context.languageModelAccessInformation, service.copilotModels());
+        if (view && JSON.stringify(next) !== JSON.stringify(copilot)) {
+          copilot = next;
+          push();
+        }
+      } catch {
+        // Access stays as last shown.
+      } finally {
+        refreshingCopilot = false;
+      }
     };
 
     context.subscriptions.push(vscode.window.registerWebviewViewProvider('modelProxy.panel', {
@@ -369,8 +390,10 @@ function createPanel(context, service, origins) {
         webviewView.webview.html = panelHtml(webviewView.webview, context.extensionUri);
         webviewView.webview.onDidReceiveMessage((message) => {
           if (!message || typeof message !== 'object') return;
-          if (message.type === 'ready') push();
-          else if (message.type === 'query' && typeof message.filter === 'string') {
+          if (message.type === 'ready') {
+            push();
+            refreshCopilot();
+          } else if (message.type === 'query' && typeof message.filter === 'string') {
             const filter = message.filter.slice(0, 200);
             if (filter !== state.filter) state.limit = PAGE;
             state.filter = filter;
@@ -394,9 +417,13 @@ function createPanel(context, service, origins) {
           if (view === webviewView) view = undefined;
         });
         push();
+        refreshCopilot();
       },
     }));
-    return push;
+    return () => {
+      push();
+      refreshCopilot();
+    };
   } catch {
     return () => {};
   }
@@ -448,6 +475,22 @@ function startProxy(context) {
   });
   command('modelProxy.openConfig', () => vscode.window.showTextDocument(vscode.Uri.file(service.configFile)));
   command('modelProxy.openLog', () => vscode.window.showTextDocument(vscode.Uri.file(service.logFile)));
+  command('modelProxy.allowCopilot', async () => {
+    const models = service.copilotModels();
+    if (!models.length) {
+      vscode.window.showInformationMessage('Model Proxy: no Copilot backup models are configured. Add copilot-fallback to an upstream in settings.');
+      return;
+    }
+    const results = await requestCopilotAccess(vscode, models);
+    const allowed = results.filter((r) => r.ok).map((r) => r.model);
+    const failed = results.filter((r) => !r.ok).map((r) => r.model);
+    if (failed.length) {
+      vscode.window.showWarningMessage(`Model Proxy: Copilot backup not allowed for ${failed.join(', ')}${allowed.length ? `; allowed for ${allowed.join(', ')}` : ''}.`);
+    } else {
+      vscode.window.showInformationMessage(`Model Proxy: Copilot backup allowed for ${allowed.join(', ')}.`);
+    }
+    refreshPanel();
+  });
 }
 
 function deactivate() {}
