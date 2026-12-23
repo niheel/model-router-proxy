@@ -23,11 +23,15 @@ function log(...parts) {
   try {
     fs.mkdirSync(CONFIG_DIR, { recursive: true });
     const line = parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))).join(' ');
-    fs.appendFileSync(LOG_FILE, `${new Date().toISOString()} ${line}\n`);
+    fs.appendFileSync(LOG_FILE, `${new Date().toISOString()} ${line}\n`, { mode: 0o600 });
+    fs.chmodSync(LOG_FILE, 0o600);
   } catch {
     // Logging must never break a request.
   }
 }
+
+// Model error text can echo prompts, so only its short label is logged.
+const errorLabel = (e) => String((e && (e.code || e.name)) || 'Error').slice(0, 60);
 
 function loadConfigs() {
   const result = new Map();
@@ -174,11 +178,11 @@ class Provider {
       } catch (e) {
         if (token.isCancellationRequested) throw e;
         if (emitted) {
-          log('attempt', wrapper.id, '->', ref, 'FAILED after output started; not retrying:', String((e && e.message) || e));
+          log('attempt', wrapper.id, '->', ref, 'FAILED after output started; not retrying:', errorLabel(e));
           throw e;
         }
         lastError = e;
-        log('attempt', wrapper.id, '->', ref, 'FAILED:', String((e && e.message) || e));
+        log('attempt', wrapper.id, '->', ref, 'FAILED:', errorLabel(e));
       }
     }
     throw lastError || new Error('No fallback chain entries');
@@ -209,11 +213,41 @@ function activate(context) {
 }
 
 const secretName = (upstream) => `modelProxy.key.${upstream}`;
+const KNOWN_ORIGINS = 'modelProxy.knownOrigins';
+
+// A stored key is released only to the site it was saved for, so editing the YAML cannot redirect it.
+async function storedKey(context, upstream, origin) {
+  const stored = await context.secrets.get(secretName(upstream));
+  if (!stored) return undefined;
+  try {
+    const { key, origin: savedFor } = JSON.parse(stored);
+    return savedFor === origin ? key : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// Tells the user, once, when the settings start sending chats to a site not seen before.
+function watchOrigins(context) {
+  return async (origins) => {
+    const known = new Set(context.globalState.get(KNOWN_ORIGINS, ['https://api.deepseek.com', 'https://api.commandcode.ai']));
+    const added = Object.entries(origins).filter(([, origin]) => !known.has(origin));
+    if (!added.length) return;
+    await context.globalState.update(KNOWN_ORIGINS, [...known, ...added.map(([, origin]) => origin)]);
+    vscode.window.showWarningMessage(`Model Proxy now sends ${added.map(([name, origin]) => `"${name}" to ${origin}`).join(', ')}. If you did not change proxy.yaml, check it now.`);
+  };
+}
 
 function startProxy(context) {
+  let current;
   const service = startService({
     version: context.extension.packageJSON.version,
-    getKey: (upstream) => context.secrets.get(secretName(upstream)),
+    getKey: (upstream, origin) => storedKey(context, upstream, origin),
+    onAlert: (message) => vscode.window.showErrorMessage(`Model Proxy: ${message}`),
+    onOrigins: (origins) => {
+      current = origins;
+      watchOrigins(context)(origins);
+    },
   });
   context.subscriptions.push({ dispose: () => service.stop() });
 
@@ -223,8 +257,9 @@ function startProxy(context) {
   command('modelProxy.setKey', async () => {
     const upstream = await pick();
     if (!upstream) return;
-    const key = await vscode.window.showInputBox({ title: `API key for ${upstream} (used only for failover)`, password: true, ignoreFocusOut: true });
-    if (key) await context.secrets.store(secretName(upstream), key.trim());
+    const origin = current[upstream];
+    const key = await vscode.window.showInputBox({ title: `API key for ${upstream} (used only for failover, sent only to ${origin})`, password: true, ignoreFocusOut: true });
+    if (key) await context.secrets.store(secretName(upstream), JSON.stringify({ key: key.trim(), origin }));
   });
   command('modelProxy.clearKey', async () => {
     const upstream = await pick();

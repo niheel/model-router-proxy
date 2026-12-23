@@ -49,7 +49,7 @@
     ]
   },
   "scripts": {
-    "test": "node --test test/proxy.test.js test/service.test.js"
+    "test": "node --test test/proxy.test.js test/service.test.js test/security.test.js test/extension.test.js"
   },
   "dependencies": {
     "js-yaml": "^4.1.0"

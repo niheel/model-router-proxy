@@ -85,7 +85,13 @@ replies, keys or provider error messages.
 
 ## Tests
 
-`npm test`
+`npm ci && npm test`
+
+## Source and deployment
+
+This repository is the source. The installed extension under
+`~/.vscode/extensions/local-experiment.fallback-proxy-0.1.0` is a copy; after a
+change, package and install it again, or copy the changed files across.
 
 ## Optional: wrapper models
 
