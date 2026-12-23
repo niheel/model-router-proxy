@@ -265,6 +265,33 @@ function createIndicator(context) {
   }
 }
 
+const RECENT = 25;
+
+function describeRequest(entry) {
+  const ok = entry.status >= 200 && entry.status < 300;
+  const recovered = entry.failover || entry.healed || entry.attempt > 0;
+  const off = entry.thinking === 'disabled' || entry.effortOut === 'off';
+  const effort = off ? 'thinking off' : entry.effortOut || 'default effort';
+  const flags = [entry.attempt > 0 && `retry ${entry.attempt}`, entry.failover && 'failover', entry.healed && 'repaired'].filter(Boolean);
+  const after = { user: 'your message', tool: 'a tool result' }[entry.lastRole] || entry.lastRole;
+  const seconds = `${(entry.ms / 1000).toFixed(1)}s`;
+  const time = new Date(entry.at).toLocaleTimeString();
+  return {
+    label: `${time} ${entry.upstream}`,
+    description: [entry.status, effort, seconds, ...flags].join(' · '),
+    icon: !ok ? 'error' : recovered ? 'sync' : 'pass',
+    tooltip: [
+      `${time}, ${entry.upstream}`,
+      `Model: ${entry.model || 'none (model list request)'}`,
+      `Result: ${entry.status}${entry.errorCode || entry.errorType ? ` (${entry.errorCode || entry.errorType})` : ''} after ${seconds}`,
+      `Effort: VS Code sent ${entry.effortIn || 'none'}, provider got ${entry.effortOut || 'none'}${entry.thinking ? `, thinking ${entry.thinking}` : ''}`,
+      entry.messages && `Messages: ${entry.messages}${after ? `, sent after ${after}` : ''}`,
+      entry.replayed !== undefined && `Reasoning: ${entry.replayed} replayed, ${entry.backfilled} filled in`,
+      flags.length && `Recovery: ${flags.join(', ')}`,
+    ].filter(Boolean).join('\n'),
+  };
+}
+
 // The left-bar panel; like the status bar item, a failure here must not stop the proxy.
 function createPanel(context, service, origins) {
   try {
@@ -282,11 +309,17 @@ function createPanel(context, service, origins) {
         if (parent) return [];
         const { state, port, detail, upstreams } = service.status();
         const healthy = HEALTHY[state];
+        const requests = service.recent(RECENT);
         return [
           row(healthy ? healthy[1] : 'Not running', detail || `127.0.0.1:${port}`, healthy ? 'pass' : 'warning'),
           ...upstreams.map((name) => row(name, origins()[name], 'cloud')),
           row('Open settings', 'proxy.yaml', 'gear', 'modelProxy.openConfig'),
           row('Open log', 'proxy.log', 'output', 'modelProxy.openLog'),
+          row('Recent requests', requests.length ? 'newest first' : 'none yet', 'history'),
+          ...requests.map((entry) => {
+            const { label, description, icon, tooltip } = describeRequest(entry);
+            return Object.assign(row(label, description, icon, 'modelProxy.openLog'), { tooltip });
+          }),
         ];
       },
     }));
@@ -307,6 +340,7 @@ function startProxy(context) {
       refreshPanel();
     },
     getKey: (upstream, origin) => storedKey(context, upstream, origin),
+    onLog: () => refreshPanel(),
     onAlert: (message) => vscode.window.showErrorMessage(`Model Proxy: ${message}`),
     onOrigins: (origins) => {
       current = origins;

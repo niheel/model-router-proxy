@@ -4,7 +4,7 @@
   "description": "Loopback proxy for custom endpoints: reasoning effort, thinking history repair, retries and failover.",
   "publisher": "local-experiment",
   "icon": "icon.png",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "engines": {
     "vscode": "^1.106.0"
   },
@@ -72,7 +72,7 @@
     ]
   },
   "scripts": {
-    "test": "node --test test/proxy.test.js test/service.test.js test/security.test.js test/extension.test.js test/indicator.test.js test/panel.test.js"
+    "test": "node --test test/proxy.test.js test/service.test.js test/security.test.js test/extension.test.js test/indicator.test.js test/panel.test.js test/requests.test.js"
   },
   "dependencies": {
     "js-yaml": "^4.1.0"
