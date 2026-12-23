@@ -61,6 +61,18 @@ test('config rejects plain http to a remote host', () => {
   assert.throws(() => parseConfig('version: 1\nupstreams:\n  a: { url: "http://example.com/v1" }'), /https/);
 });
 
+test('config rejects a fallback that is not a list of upstream names', () => {
+  for (const value of ['cc', '5', '[cc, 5]']) {
+    assert.throws(() => parseConfig(`version: 1\nupstreams:\n  a: { url: "https://example.invalid/v1", fallback: ${value} }\n  cc: { url: "https://example.invalid/v1" }`), /fallback must be a list of upstream names/);
+  }
+});
+
+test('config rejects a timeout that is not a finite positive number', () => {
+  for (const value of ['.inf', '-1', '0', '"10"']) {
+    assert.throws(() => parseConfig(`version: 1\nupstreams:\n  a: { url: "https://example.invalid/v1", timeout-seconds: ${value} }`), /timeout-seconds must be a positive number/);
+  }
+});
+
 test('deepseek: effort turns thinking on, none or missing turns it off', () => {
   const up = { dialect: 'deepseek', whenNoEffort: 'disabled' };
   const high = adapt({ reasoning_effort: 'high' }, up).body;
@@ -170,6 +182,71 @@ upstreams:
   hang = true;
   assert.strictEqual((await send()).status, 200);
   assert.strictEqual(backup.seen.length, 1);
+});
+
+test('a non-streaming request that never gets a reply times out at the longer cap and fails over', async (t) => {
+  let hang = false;
+  const primary = http.createServer((req, res) => {
+    req.resume();
+    if (!hang) res.end('{}');
+  });
+  const backup = await fakeUpstream([]);
+  const primaryPort = await listen(primary);
+  const config = parseConfig(`
+version: 1
+port: 0
+upstreams:
+  a: { url: "http://127.0.0.1:${primaryPort}/v1", model: m, retries: 0, timeout-seconds: 0.05, fallback: [b] }
+  b: { url: "${backup.url}", model: m2 }
+`);
+  const server = createProxy({ getConfig: () => config, getKey: async () => 'backup-key' });
+  const port = await listen(server);
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+    primary.closeAllConnections();
+    primary.close();
+    backup.close();
+  });
+  const send = () => fetch(`http://127.0.0.1:${port}/a/v1/chat/completions`, { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' }, body: '{"model":"m"}' });
+  await (await send()).text();
+  hang = true;
+  const started = Date.now();
+  const res = await send();
+  const elapsed = Date.now() - started;
+  assert.strictEqual(res.status, 200);
+  assert.strictEqual(await res.text(), '{"ok":true}');
+  assert.strictEqual(backup.seen.length, 1);
+  // 5 x 50 ms: not cut at the streaming first-byte limit, but not left to hang.
+  assert.ok(elapsed >= 200, `waited ${elapsed}ms`);
+});
+
+test('an oversized request body is refused with 413 and never forwarded', async (t) => {
+  const upstream = await fakeUpstream([]);
+  const config = parseConfig(`version: 1\nport: 0\nupstreams:\n  a: { url: "${upstream.url}", model: m }`);
+  const server = createProxy({ getConfig: () => config, maxBody: 64 });
+  const port = await listen(server);
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+    upstream.close();
+  });
+  const url = `http://127.0.0.1:${port}/a/v1/chat/completions`;
+  const withLength = await fetch(url, { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' }, body: 'x'.repeat(65) });
+  assert.strictEqual(withLength.status, 413);
+  assert.match((await withLength.json()).error.message, /too large/);
+
+  const chunked = await new Promise((resolve, reject) => {
+    const req = http.request(url, { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' } }, (res) => {
+      res.resume();
+      res.on('end', () => resolve(res.statusCode));
+    });
+    req.on('error', reject);
+    for (let i = 0; i < 10; i += 1) req.write('x'.repeat(10));
+    req.end();
+  });
+  assert.strictEqual(chunked, 413);
+  assert.strictEqual(upstream.seen.length, 0);
 });
 
 test('no failover without a stored key, or for a different model', async (t) => {

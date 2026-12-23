@@ -2,5 +2,8 @@
 **/test/**
 **/*.vsix
 **/*.log
+.github/**
+dist/**
+eslint.config.js
 SECURITY-REVIEW.md
 .gitignore

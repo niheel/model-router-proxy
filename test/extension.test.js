@@ -73,3 +73,55 @@ test('extension starts the proxy and binds stored keys to their destination', as
   assert.ok(messages.some((m) => /models\.example/.test(m)), 'warns about a new destination');
   assert.ok(messages.some((m) => /serving/.test(m)));
 });
+
+test('known origins follow the config, so a removed site warns again if it returns', async (t) => {
+  const warnings = [];
+  const vscode = { window: { showWarningMessage: (m) => warnings.push(m) } };
+  const load = Module._load;
+  Module._load = function stub(request, ...rest) {
+    return request === 'vscode' ? vscode : load.call(this, request, ...rest);
+  };
+  delete require.cache[require.resolve('../extension')];
+  t.after(() => {
+    Module._load = load;
+    delete require.cache[require.resolve('../extension')];
+  });
+  const { watchOrigins } = require('../extension');
+  const state = new Map();
+  const context = { globalState: { get: (k, fallback) => state.get(k) || fallback, update: async (k, v) => { await new Promise((r) => setTimeout(r, 5)); state.set(k, v); } } };
+  const watch = watchOrigins(context);
+  const a = 'https://a.example';
+  const b = 'https://b.example';
+  await Promise.all([watch({ a, b }), watch({ a })]);
+  assert.deepStrictEqual(state.get('modelProxy.knownOrigins'), ['https://api.deepseek.com', 'https://api.commandcode.ai', a]);
+  assert.strictEqual(warnings.length, 1);
+  assert.match(warnings[0], /a\.example.*b\.example/);
+  await watch({ a, b });
+  assert.strictEqual(warnings.length, 2);
+  assert.match(warnings[1], /b\.example/);
+  assert.doesNotMatch(warnings[1], /a\.example/);
+});
+
+test('family shorthand picks the same newest model whatever order the API lists them in', async (t) => {
+  const list = [
+    { vendor: 'copilot', id: 'claude-sonnet-4', name: 'Claude Sonnet 4', family: 'claude-sonnet-4' },
+    { vendor: 'copilot', id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', family: 'claude-sonnet-4.6' },
+    { vendor: 'copilot', id: 'claude-sonnet-4-5', name: 'Claude Sonnet 4.5', family: 'claude-sonnet-4.5' },
+    { vendor: 'copilot', id: 'claude-sonnet-4-6-alias', name: 'Claude Sonnet 4.6 Alias', family: 'claude-sonnet-4.6' },
+  ];
+  let models = list;
+  const vscode = { lm: { selectChatModels: async () => models } };
+  const load = Module._load;
+  Module._load = function stub(request, ...rest) {
+    return request === 'vscode' ? vscode : load.call(this, request, ...rest);
+  };
+  delete require.cache[require.resolve('../extension')];
+  t.after(() => {
+    Module._load = load;
+    delete require.cache[require.resolve('../extension')];
+  });
+  const { resolveTarget } = require('../extension');
+  assert.strictEqual((await resolveTarget('sonnet')).id, 'claude-sonnet-4-6');
+  models = [...list].reverse();
+  assert.strictEqual((await resolveTarget('sonnet')).id, 'claude-sonnet-4-6');
+});

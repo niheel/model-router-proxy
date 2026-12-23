@@ -180,6 +180,20 @@ test('a failing sendRequest with extra options is retried once without them', as
   assert.match(calls[1].justification, /Copilot/);
 });
 
+test('a failing sendRequest is not retried when the error is not about the options', async () => {
+  const calls = [];
+  const target = {
+    id: 'mai-code-2-flash',
+    sendRequest: async (messages, options) => {
+      calls.push(options);
+      throw Object.assign(new Error('Too many requests'), { code: 'RateLimit' });
+    },
+  };
+  await assert.rejects(collect(standinVscode({ target })), /Too many requests/);
+  assert.strictEqual(calls.length, 1);
+  assert.ok(calls[0].configuration && calls[0].modelOptions);
+});
+
 const sseEvents = (text) => text.split('\n\n').filter(Boolean).map((block) => (block.startsWith('data: ') ? block.slice(6) : block));
 
 async function backupProxy(t, { status = 402, error = { error: { code: 'insufficient_quota' } }, parts, warmup = false } = {}) {
@@ -268,21 +282,22 @@ test('backup note appears first for streamed tool requests only once per user tu
   assert.strictEqual(nextText, `${NOTE}hello`);
 });
 
-test('backup note says unavailable for outages and is omitted without tools or streaming', async (t) => {
+test('backup note says unavailable for outages and appears for plain and non-streamed replies too', async (t) => {
   const down = await backupProxy(t, { status: 503, error: { error: { code: 'overloaded' } }, parts: [{ type: 'text', text: 'ok' }], warmup: true });
   await (await down.send()).text();
   const streamed = await down.send({ tools: TOOLS });
   const note = '> Answered by mai-code-2-flash (GitHub Copilot): p is unavailable.\n\n';
-  const content = (await streamed.text()).split('\n\n').filter((b) => b.startsWith('data: {')).map((b) => JSON.parse(b.slice(6))).map((c) => c.choices[0]?.delta?.content || '').join('');
-  assert.strictEqual(content, `${note}ok`);
+  const streamedText = async (response) => (await response.text()).split('\n\n').filter((b) => b.startsWith('data: {')).map((b) => JSON.parse(b.slice(6))).map((c) => c.choices[0]?.delta?.content || '').join('');
+  assert.strictEqual(await streamedText(streamed), `${note}ok`);
 
   const noTools = await down.send({ stream: true });
-  const plain = (await noTools.text()).split('\n\n').filter((b) => b.startsWith('data: {')).map((b) => JSON.parse(b.slice(6))).map((c) => c.choices[0]?.delta?.content || '').join('');
-  assert.strictEqual(plain, 'ok');
+  assert.strictEqual(await streamedText(noTools), `${note}ok`);
 
   const nonStream = await down.send({ stream: false, tools: TOOLS });
-  const whole = await nonStream.json();
-  assert.strictEqual(whole.choices[0].message.content, 'ok');
+  assert.strictEqual((await nonStream.json()).choices[0].message.content, `${note}ok`);
+
+  const nonStreamPlain = await down.send({ stream: false });
+  assert.strictEqual((await nonStreamPlain.json()).choices[0].message.content, `${note}ok`);
 });
 
 test('backup thinking, usage and log fields are forwarded without message text', async (t) => {
@@ -314,7 +329,7 @@ test('backup thinking, usage and log fields are forwarded without message text',
   const wholeRes = await s.send({ stream: false });
   const whole = await wholeRes.json();
   assert.strictEqual(whole.choices[0].message.reasoning_content, 'ab');
-  assert.strictEqual(whole.choices[0].message.content, 'hello');
+  assert.strictEqual(whole.choices[0].message.content, `${NOTE}hello`);
   assert.deepStrictEqual(whole.usage.prompt_tokens, 100);
 });
 

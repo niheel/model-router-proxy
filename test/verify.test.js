@@ -48,7 +48,7 @@ test('only the key VS Code holds gets a backup, and the check never reaches the 
   assert.strictEqual(s.state.copilot, 0);
 
   const owner = await s.send('owner-a');
-  assert.strictEqual((await owner.json()).choices[0].message.content, 'from copilot');
+  assert.strictEqual((await owner.json()).choices[0].message.content, '> Answered by c (GitHub Copilot): a is out of credit.\n\nfrom copilot');
   assert.strictEqual((await s.send('someone-else-again')).status, 402);
   assert.strictEqual(s.state.copilot, 1);
   assert.strictEqual(s.state.probes, 1, 'bad keys do not trigger a check each time');

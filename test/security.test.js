@@ -109,6 +109,21 @@ test('redirects are followed on the same site and refused to another', async (t)
   assert.strictEqual(elsewhere.seen.length, 0);
 });
 
+test('a 304 is passed through and a 302 is refused even on the same site', async (t) => {
+  let status = 302;
+  const primary = await serve(t, (req, res) => {
+    if (req.url === '/v1/moved') return res.end('{"moved":true}');
+    if (status === 304) return res.writeHead(304, { etag: '"x"' }).end();
+    return res.writeHead(status, { location: '/v1/moved' }).end();
+  });
+  const backup = await serve(t, answer(500));
+  const { send } = await proxyFor(t, primary.url, backup.url, { getKey: async () => undefined });
+  assert.strictEqual((await send({}, 'user-key', 'GET', '/models')).status, 502);
+  status = 304;
+  assert.strictEqual((await send({}, 'user-key', 'GET', '/models')).status, 304);
+  assert.strictEqual(primary.seen.filter((s) => s.url === '/v1/moved').length, 0);
+});
+
 const until = async (check) => {
   const end = Date.now() + 4000;
   while (!check()) {

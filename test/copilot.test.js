@@ -56,7 +56,7 @@ test('each provider\'s out-of-credit error switches to Copilot, even on the firs
     const response = await s.send();
     assert.strictEqual(response.status, 200, `${status} ${JSON.stringify(error)}`);
     const chunks = await events(response);
-    assert.strictEqual(chunks.map((c) => c.choices[0].delta.content || '').join(''), 'from copilot');
+    assert.strictEqual(chunks.map((c) => c.choices[0].delta.content || '').join(''), '> Answered by mai-code-2-flash (GitHub Copilot): p is out of credit.\n\nfrom copilot');
     assert.strictEqual(chunks.at(-1).choices[0].finish_reason, 'stop');
     assert.deepStrictEqual(s.calls, ['mai-code-2-flash']);
     assert.deepStrictEqual(s.entries.filter((e) => e.upstream === 'copilot').map((e) => [e.status, e.failover]), [[200, true]]);
@@ -74,7 +74,8 @@ test('a made-up key, or an ordinary client error, never spends Copilot credits',
 test('Copilot tool calls come back in chat-completions form', async (t) => {
   const s = await setup(t, { status: 402, error: {}, parts: [{ type: 'tool', id: 'c1', name: 'run', input: { cmd: 'ls' } }] });
   const chunks = await events(await s.send());
-  assert.deepStrictEqual(chunks[1].choices[0].delta.tool_calls, [{ index: 0, id: 'c1', type: 'function', function: { name: 'run', arguments: '{"cmd":"ls"}' } }]);
+  const toolChunk = chunks.find((c) => c.choices[0].delta.tool_calls);
+  assert.deepStrictEqual(toolChunk.choices[0].delta.tool_calls, [{ index: 0, id: 'c1', type: 'function', function: { name: 'run', arguments: '{"cmd":"ls"}' } }]);
   assert.strictEqual(chunks.at(-1).choices[0].finish_reason, 'tool_calls');
   const whole = await (await s.send('real', { stream: false })).json();
   assert.strictEqual(whole.choices[0].message.tool_calls[0].function.name, 'run');
@@ -105,7 +106,7 @@ test('a rejected backup key still leaves Copilot as the last resort', async (t) 
     provider.close();
   });
   const response = await fetch(`http://127.0.0.1:${port}/a/v1/chat/completions`, { method: 'POST', headers: { authorization: 'Bearer real' }, body: '{"model":"m"}' });
-  assert.strictEqual((await response.json()).choices[0].message.content, 'ok');
+  assert.strictEqual((await response.json()).choices[0].message.content, '> Answered by c (GitHub Copilot): a is out of credit.\n\nok');
 });
 
 test('history with tool steps is translated for the Language Model API', async () => {

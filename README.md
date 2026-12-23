@@ -1,4 +1,4 @@
-# Model Proxy (local VS Code extension, 0.6.0)
+# Model Proxy (local VS Code extension, 0.6.1)
 
 > **This code was written by GitHub Copilot in VS Code**, directed by
 > [@niheel](https://github.com/niheel). It is a personal experiment, not an
@@ -36,7 +36,7 @@ Copilot chat -> custom endpoint model (url http://127.0.0.1:47821/<upstream>/v1)
 |---|---|
 | VS Code sends `reasoning_effort` only, and nothing for `none` | DeepSeek: sends `thinking` enabled or disabled. CommandCode: `none` becomes `off`, `minimal` becomes `low`. |
 | DeepSeek returns 400 for history without `reasoning_content` (another model's turns, steps without reasoning) | Fills `""`. If a 400 about reasoning still occurs, retries once with thinking off. |
-| Transient 429/5xx, network errors, silent upstream | Retries before any output; `timeout-seconds` (default 120) limits the wait for the first byte of a stream. |
+| Transient 429/5xx, network errors, silent upstream | Retries before any output. `timeout-seconds` (default 120) limits the wait for the first byte of a stream, and five times that for a non-streamed reply, which arrives all at once. |
 | Provider outage | Optional failover to the same model at another upstream. |
 
 Once a reply has started it is never retried: a broken stream is cut so Copilot
@@ -55,8 +55,8 @@ the last good settings.
 | `model` | This provider's name for the model; needed for failover. |
 | `when-no-effort` | `disabled` (thinking off) or `default` (leave the provider's default). |
 | `retries` | 0 to 5, default 1. |
-| `timeout-seconds` | Wait for a streaming reply to start, default 120. |
-| `fallback` | Upstreams to try after retries fail. |
+| `timeout-seconds` | Wait for a streaming reply to start, default 120; a non-streamed reply gets five times this. Must be a finite positive number. |
+| `fallback` | List of upstream names to try after retries fail, such as `[commandcode]`. |
 | `price` | Optional USD cost per 1M tokens: `input`, `cached-input`, `output`, `peak-multiplier` (default 1). Non-negative numbers. |
 
 ### Prices
@@ -110,10 +110,11 @@ For a backup answer the proxy forwards the picked reasoning effort
 `low`), requests thinking and shows it as `reasoning_content`, and forwards
 Copilot usage as tokens and `copilotUnits` (Copilot nano AIU divided by 1e9).
 These use VS Code APIs that are undocumented and may change; if one is missing
-the backup still answers. When a streamed request carries tools, the first
-content is a note such as
+the backup still answers. Every backup answer starts with a note such as
 `> Answered by mai-code-2-flash (GitHub Copilot): deepseek is out of credit.`
-(or `is unavailable.`), added once per user turn.
+(or `is unavailable.`): streamed replies open with it and non-streamed replies
+have it prepended. It is added once per user turn, so tool steps in the same
+turn do not repeat it.
 
 "Out of credit" means HTTP 402, or a 400/403/429 whose error code says so (Z.AI
 `1113`/`1308`/`1310`, `insufficient_quota`, Alibaba `Arrearage` and allocation
@@ -188,8 +189,9 @@ by 1e9), and the `x-initiator` / `x-interaction-type` labels when they match
 
 The proxy sees your provider keys and chats. What it does about that:
 
-- Listens on `127.0.0.1` only, refuses browser requests, and forwards just chat
-  `POST` and models `GET`.
+- Listens on `127.0.0.1` only, refuses browser requests, forwards just chat
+  `POST` and models `GET`, and refuses bodies over 64 MB before anything is
+  sent to the provider.
 - Backups (another provider or Copilot) run only for a request carrying the key
   VS Code holds for that model; someone else's valid key is refused.
 - A stored failover key is sent only to the site it was saved for.
@@ -224,14 +226,22 @@ Still open:
 
 ## Tests
 
-`npm ci && npm test`
+```sh
+npm ci
+npm test          # node --test: every test/*.test.js file is found automatically
+npm run lint      # ESLint, including the webview script
+```
+
+CI runs lint and tests on Node 22 and 24 for every push to `main` and every
+pull request.
 
 ## Source and deployment
 
 This repository is the source. The installed extension under
 `~/.vscode/extensions/local-experiment.fallback-proxy-<version>` is a copy; after
-a change, package (`npx @vscode/vsce package`) and install it again. `icon.png`
-is rendered from `icon.svg`.
+a change, package (`npx @vscode/vsce package -o dist/model-proxy-<version>.vsix`)
+and install it again. Builds live in `dist/`, which git ignores. `icon.png` is
+rendered from `icon.svg`.
 
 ## Optional: wrapper models
 
@@ -284,10 +294,11 @@ Model references accept:
   `customendpoint/DeepSeek/deepseek-flash`, `mai-code-2-flash`.
 - Picker ids: `customendpoint/deepseek/deepseek-v4.1-flash`,
   `copilot/mai-code-2-flash`, `mai-code-2-flash`.
-- Family shorthand such as `sonnet` (first matching model in the picker list).
+- Family shorthand such as `sonnet` (the newest version among the matching
+  models, whatever order the picker lists them in).
 - `simulate-failure`: a test entry that always fails, for exercising failover.
 
-## Behaviour
+### Behaviour
 
 - Tries each entry in order. Unselectable entries and failures before any
   output is emitted move to the next entry. If all fail, the last error is
@@ -298,40 +309,7 @@ Model references accept:
 - Logs model ids, outcomes, and timing to `~/.agents/fallback-proxy.log`; it
   does not log prompts or responses.
 
-## Next version — agent-session debugging
-
-**Status:** Planned; not implemented in 0.0.1.
-
-Make wrapper IDs descriptive enough for routing lines and agent-session logs.
-Use the standard format:
-
-```text
-<route>-<primary>-<fallback>-v1
-```
-
-Examples:
-
-- `explain-deepseek-sonnet-v1`
-- `plan-sonnet-qwen-v1`
-- `visual-hydrogen-neon-v1`
-- `quick-deepseek-mai-v1`
-
-Each wrapper should expose its filename/ID, route, primary model, fallback
-chain, and version so a session footer or log identifies the intended chain
-without opening YAML. The model picker's `display-name` should remain a
-readable human label. Temporary test wrappers may use a clearly non-production
-prefix, but should not be given production-looking route IDs.
-
-Acceptance criteria:
-
-- `fallbackproxy/<id>` uses the standard filename format.
-- Router selection, routing line, session footer, and log entries show the
-  descriptive ID.
-- `display-name` remains readable, while the underlying chain remains
-  inspectable from the ID.
-- Changing only display text does not change the routing behavior.
-
-## Limits of the prototype
+### Limits
 
 - Token counting is approximate (about four characters per token).
 - Advertised capabilities are blanket defaults that can be overridden per file;
@@ -348,8 +326,8 @@ Acceptance criteria:
 
 ```sh
 npm ci
-npx @vscode/vsce package -o model-proxy-0.6.0.vsix
-code --install-extension model-proxy-0.6.0.vsix   # then restart VS Code
+npx @vscode/vsce package -o dist/model-proxy-0.6.1.vsix
+code --install-extension dist/model-proxy-0.6.1.vsix   # then restart VS Code
 code --uninstall-extension local-experiment.fallback-proxy
 ```
 

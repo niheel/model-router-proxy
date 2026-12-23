@@ -73,6 +73,21 @@ function toChatMessage(m) {
   return user ? vscode.LanguageModelChatMessage.User([...m.content]) : vscode.LanguageModelChatMessage.Assistant([...m.content]);
 }
 
+function versionParts(model) {
+  const numbers = String(model.id || '').match(/\d+(?:\.\d+)*/g);
+  return numbers ? numbers.flatMap((part) => part.split('.').map(Number)) : [];
+}
+
+// Newer version first; a shorter version (4) is older than a longer one (4.5).
+function compareVersions(a, b) {
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    const x = a[i] ?? -1;
+    const y = b[i] ?? -1;
+    if (x !== y) return y - x;
+  }
+  return 0;
+}
+
 async function resolveTarget(ref) {
   const models = (await vscode.lm.selectChatModels({})).filter((m) => m.vendor !== VENDOR);
   const candidates = [];
@@ -88,12 +103,16 @@ async function resolveTarget(ref) {
     } else if (m.family === ref || m.name === ref) {
       score = 20;
     } else if (!ref.includes('/') && m.name.toLowerCase().split(/\s+/).includes(ref.toLowerCase())) {
-      // Family shorthand such as "sonnet": first listed match wins.
+      // Family shorthand such as "sonnet": newest version wins, ties broken by id, never by API order.
       score = 10;
     }
     if (score) candidates.push({ m, score });
   }
-  candidates.sort((a, b) => b.score - a.score);
+  const textOrder = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+  candidates.sort((a, b) => b.score - a.score
+    || compareVersions(versionParts(a.m), versionParts(b.m))
+    || textOrder(String(a.m.id), String(b.m.id))
+    || textOrder(String(a.m.vendor), String(b.m.vendor)));
   return candidates.length ? candidates[0].m : undefined;
 }
 
@@ -230,14 +249,27 @@ async function storedKey(context, upstream, origin) {
   }
 }
 
+const DEFAULT_ORIGINS = ['https://api.deepseek.com', 'https://api.commandcode.ai'];
+
 // Tells the user, once, when the settings start sending chats to a site not seen before.
+// The stored set follows the config, so a removed destination warns again if it comes back;
+// updates are queued so two config reloads in one window cannot overwrite each other.
 function watchOrigins(context) {
-  return async (origins) => {
-    const known = new Set(context.globalState.get(KNOWN_ORIGINS, ['https://api.deepseek.com', 'https://api.commandcode.ai']));
-    const added = Object.entries(origins).filter(([, origin]) => !known.has(origin));
+  let queue = Promise.resolve();
+  const check = async (origins) => {
+    const stored = context.globalState.get(KNOWN_ORIGINS, DEFAULT_ORIGINS);
+    const known = new Set([...DEFAULT_ORIGINS, ...(Array.isArray(stored) ? stored : [])]);
+    const current = [...new Set(Object.values(origins))];
+    const added = current.filter((origin) => !known.has(origin));
+    const next = [...new Set([...DEFAULT_ORIGINS, ...current])];
+    if (next.length !== known.size || next.some((origin) => !known.has(origin))) await context.globalState.update(KNOWN_ORIGINS, next);
     if (!added.length) return;
-    await context.globalState.update(KNOWN_ORIGINS, [...known, ...added.map(([, origin]) => origin)]);
-    vscode.window.showWarningMessage(`Model Proxy now sends ${added.map(([name, origin]) => `"${name}" to ${origin}`).join(', ')}. If you did not change proxy.yaml, check it now.`);
+    const names = Object.entries(origins).filter(([, origin]) => added.includes(origin)).map(([name, origin]) => `"${name}" to ${origin}`);
+    vscode.window.showWarningMessage(`Model Proxy now sends ${names.join(', ')}. If you did not change proxy.yaml, check it now.`);
+  };
+  return (origins) => {
+    queue = queue.then(() => check(origins)).catch(() => {});
+    return queue;
   };
 }
 
@@ -495,4 +527,4 @@ function startProxy(context) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate };
+module.exports = { activate, deactivate, resolveTarget, watchOrigins };
