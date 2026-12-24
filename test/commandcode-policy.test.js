@@ -71,6 +71,53 @@ test('an empty caller session header does not suppress the derived CommandCode s
   assert.match(primary.seen[0].headers['commandcode-session-id'] || '', /^[0-9a-f]{64}$/);
 });
 
+test('only listed policy codes fail over, in any error position; unlisted fault codes do not', async (t) => {
+  const faults = [
+    '{"error":{"message":"bad","code":"unsupported_parameter"}}',
+    '{"error":{"message":"bad","code":"unsupported_value"}}',
+    '{"error":{"message":"bad","code":"invalid_request"}}',
+  ];
+  const policyTopLevel = '{"code":"session_id_required","message":"missing session"}';
+  const policyType = '{"error":{"type":"session_id_required","message":"missing session"}}';
+  const primary = await fakeUpstream([
+    { status: 200, text: '{"ok":true}' },
+    ...faults.map((text) => ({ status: 400, text })),
+    { status: 400, text: policyTopLevel },
+    { status: 400, text: policyType },
+  ]);
+  const backup = await fakeUpstream([{ status: 200, text: '{"ok":true}' }, { status: 200, text: '{"ok":true}' }]);
+  const config = parseConfig(`
+version: 1
+port: 0
+upstreams:
+  ds: { url: "${primary.url}", dialect: deepseek, model: deepseek-flash, retries: 0, fallback: [cc] }
+  cc: { url: "${backup.url}", dialect: commandcode, model: deepseek/deepseek-v4.1-flash, retries: 0 }
+`);
+  const server = createProxy({ getConfig: () => config, getKey: async () => 'backup-key', backoffMs: 1 });
+  const port = await listen(server);
+  t.after(() => { server.close(); primary.close(); backup.close(); });
+  const send = () => fetch(`http://127.0.0.1:${port}/ds/v1/chat/completions`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer user-key', 'content-type': 'application/json' },
+    body: '{"model":"deepseek-flash","messages":[{"role":"user","content":"hi"}]}',
+  });
+  await (await send()).text();
+  for (const text of faults) {
+    const res = await send();
+    assert.strictEqual(res.status, 400);
+    assert.strictEqual(await res.text(), text);
+  }
+  assert.strictEqual(backup.seen.length, 0);
+  const topLevel = await send();
+  assert.strictEqual(topLevel.status, 200);
+  assert.strictEqual(await topLevel.text(), '{"ok":true}');
+  assert.strictEqual(backup.seen.length, 1);
+  const type = await send();
+  assert.strictEqual(type.status, 200);
+  assert.strictEqual(await type.text(), '{"ok":true}');
+  assert.strictEqual(backup.seen.length, 2);
+});
+
 test('a 400 without an error code, or with the generic invalid_request_error code, is not treated as policy', async (t) => {
   const noCode = { status: 400, text: '{"error":{"message":"bad request"}}' };
   const generic = { status: 400, text: '{"error":{"message":"bad request","type":"invalid_request_error","code":"invalid_request_error"}}' };

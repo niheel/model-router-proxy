@@ -135,11 +135,12 @@ turn do not repeat it.
 `1113`/`1308`/`1310`, `insufficient_quota`, Alibaba `Arrearage` and allocation
 quota codes).
 
-The primary is also left on a `400` whose error code names a provider policy
-rather than a fault of the request, such as CommandCode's `session_id_required`,
-since the same request may be accepted elsewhere. A `400` without a code, with
-the generic `invalid_request_error`, or with a request-fault code (too long,
-content filter, a bad parameter) is returned as it is, without failover.
+The primary is also left on a `400` whose error code is a known provider policy
+(currently CommandCode's `session_id_required`, read from `error.code`,
+`error.type` or a top-level `code`), since the same request may be accepted
+elsewhere. Any other `400`, including one without a code, with the generic
+`invalid_request_error`, or with a request-fault code (too long, content filter,
+a bad parameter), is returned as it is, without failover.
 
 **Backups run only for your own key.** Before using one, the extension asks
 VS Code to send a request tagged with a one-time code to the same model. VS Code

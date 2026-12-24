@@ -180,3 +180,92 @@ test('the refresh button asks the panel to re-read the log right away', async (t
   assert.strictEqual(data.stats.totals.requests, 1);
   assert.ok(Math.abs(data.stats.totals.cost - 0.75) < 1e-9, `cost ${data.stats.totals.cost}`);
 });
+
+test('a refresh clicked during a Copilot access check runs the check again when it settles', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'model-proxy-home-'));
+  const dir = path.join(home, '.agents', 'model-proxy');
+  fs.mkdirSync(dir, { recursive: true });
+  const port = await freePort();
+  fs.writeFileSync(path.join(dir, 'proxy.yaml'), `version: 1\nport: ${port}\nupstreams:\n  deepseek: { url: "https://api.deepseek.com/v1", model: deepseek-flash, copilot-fallback: gpt-4o }\n`);
+  const realHome = process.env.HOME;
+  process.env.HOME = home;
+
+  let provider;
+  let checks = 0;
+  const releases = [];
+  const vscode = {
+    EventEmitter: class { constructor() { this.event = () => {}; } fire() {} dispose() {} },
+    Uri: { joinPath: (base, ...parts) => ({ fsPath: path.join(base.fsPath, ...parts) }) },
+    lm: {
+      registerLanguageModelChatProvider: () => ({ dispose() {} }),
+      selectChatModels: async () => [{ id: 'gpt-4o', family: 'gpt-4o' }],
+    },
+    commands: { registerCommand: () => ({ dispose() {} }), executeCommand: () => {} },
+    window: {
+      registerWebviewViewProvider: (id, p) => { if (id === 'modelProxy.panel') provider = p; return { dispose() {} }; },
+      showInformationMessage() {},
+      showWarningMessage() {},
+      showErrorMessage() {},
+    },
+  };
+  const load = Module._load;
+  Module._load = function stub(request, ...rest) {
+    return request === 'vscode' ? vscode : load.call(this, request, ...rest);
+  };
+  const context = {
+    subscriptions: [],
+    extensionUri: { fsPath: path.resolve(__dirname, '..') },
+    extension: { packageJSON: { version: 'test' } },
+    secrets: { get: async () => undefined },
+    globalState: { get: (k, fallback) => fallback, update: async () => {} },
+    languageModelAccessInformation: {
+      canSendRequest: () => {
+        checks += 1;
+        return new Promise((resolve) => { releases.push(resolve); });
+      },
+    },
+  };
+  const fresh = () => {
+    for (const file of ['../extension', '../lib/service']) delete require.cache[require.resolve(file)];
+  };
+  fresh();
+  t.after(() => {
+    for (const s of context.subscriptions) s.dispose();
+    Module._load = load;
+    fresh();
+    process.env.HOME = realHome;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  require('../extension').activate(context);
+  const posted = [];
+  let receive;
+  const view = {
+    webview: {
+      options: {},
+      cspSource: 'vscode-webview:',
+      html: '',
+      asWebviewUri: (uri) => ({ toString: () => `https://webview.invalid/${path.basename(uri.fsPath)}` }),
+      postMessage: (message) => { posted.push(message); return Promise.resolve(true); },
+      onDidReceiveMessage: (handler) => { receive = handler; return { dispose() {} }; },
+    },
+    onDidDispose: () => ({ dispose() {} }),
+  };
+  provider.resolveWebviewView(view);
+  await until(() => checks === 1);
+  const beforeRefresh = posted.length;
+  receive({ type: 'refresh' });
+  assert.strictEqual(posted.length, beforeRefresh + 1, 'refresh posts immediately while the check is in flight');
+  assert.strictEqual(checks, 1);
+
+  releases.shift()(false);
+  await until(() => checks === 2);
+  const afterFirst = posted.filter((m) => m.type === 'data').at(-1);
+  assert.deepStrictEqual(afterFirst.copilot, [{ model: 'gpt-4o', allowed: false }]);
+  releases.shift()(true);
+  await until(() => {
+    const last = posted.filter((m) => m.type === 'data').at(-1);
+    return (last?.copilot || []).some((c) => c.model === 'gpt-4o' && c.allowed === true);
+  });
+  assert.strictEqual(checks, 2);
+});

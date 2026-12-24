@@ -363,6 +363,7 @@ function createPanel(context, service, origins) {
     let view;
     let copilot = [];
     let refreshingCopilot = false;
+    let refreshCopilotAgain = false;
     const state = { filter: '', limit: PAGE, range: DEFAULT_RANGE };
 
     const push = () => {
@@ -400,18 +401,26 @@ function createPanel(context, service, origins) {
     };
 
     const refreshCopilot = async () => {
-      if (!view || refreshingCopilot) return;
+      if (!view) return;
+      if (refreshingCopilot) {
+        refreshCopilotAgain = true;
+        return;
+      }
       refreshingCopilot = true;
       try {
-        const next = await checkCopilotAccess(vscode, context.languageModelAccessInformation, service.copilotModels());
-        if (view && JSON.stringify(next) !== JSON.stringify(copilot)) {
-          copilot = next;
-          push();
-        }
+        do {
+          refreshCopilotAgain = false;
+          const next = await checkCopilotAccess(vscode, context.languageModelAccessInformation, service.copilotModels());
+          if (view && JSON.stringify(next) !== JSON.stringify(copilot)) {
+            copilot = next;
+            push();
+          }
+        } while (refreshCopilotAgain);
       } catch {
         // Access stays as last shown.
       } finally {
         refreshingCopilot = false;
+        refreshCopilotAgain = false;
       }
     };
 
