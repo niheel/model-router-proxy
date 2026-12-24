@@ -1,4 +1,4 @@
-# Model Proxy (local VS Code extension, 0.6.1)
+# Model Proxy (local VS Code extension, 0.6.2)
 
 > **This code was written by GitHub Copilot in VS Code**, directed by
 > [@niheel](https://github.com/niheel). It is a personal experiment, not an
@@ -369,8 +369,8 @@ Model references accept:
 
 ```sh
 npm ci
-npx @vscode/vsce package -o dist/model-proxy-0.6.1.vsix
-code --install-extension dist/model-proxy-0.6.1.vsix   # then restart VS Code
+npx @vscode/vsce package -o dist/model-proxy-0.6.2.vsix
+code --install-extension dist/model-proxy-0.6.2.vsix   # then restart VS Code
 code --uninstall-extension local-experiment.fallback-proxy
 ```
 
