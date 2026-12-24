@@ -9,7 +9,7 @@
     "url": "https://github.com/niheel/model-router-proxy.git"
   },
   "icon": "icon.png",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "engines": {
     "vscode": "^1.106.0"
   },

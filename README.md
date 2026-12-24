@@ -1,4 +1,4 @@
-# Model Proxy (local VS Code extension, 0.6.2)
+# Model Proxy (local VS Code extension, 0.6.3)
 
 > **This code was written by GitHub Copilot in VS Code**, directed by
 > [@niheel](https://github.com/niheel). It is a personal experiment, not an
@@ -37,8 +37,8 @@ Copilot chat -> custom endpoint model (url http://127.0.0.1:47821/<upstream>/v1)
 | VS Code sends `reasoning_effort` only, and nothing for `none` | DeepSeek: sends `thinking` enabled or disabled. CommandCode: `none` becomes `off`, `minimal` becomes `low`. |
 | DeepSeek returns 400 for history without `reasoning_content` (another model's turns, steps without reasoning) | Fills `""`. If a 400 about reasoning still occurs, retries once with thinking off. |
 | Transient 429/5xx, network errors, silent upstream | Retries before any output. `timeout-seconds` (default 120) limits the wait for the first byte of a stream, and five times that for a non-streamed reply, which arrives all at once. |
-| CommandCode answers `400 session_id_required` to a chat request without a session ID | Sends `CommandCode-Session-Id`, a hash of the system prompt and first user message, so it stays the same for a conversation. A session header you already send is kept. |
-| Provider outage, out of credit, or a policy `400` (an error code of its own, such as `session_id_required`) | Optional failover to the same model at another upstream. |
+| CommandCode answers `400 session_id_required` to a chat request without a session ID | Sends `CommandCode-Session-Id`, a hash of the system prompt and first user message, so it stays the same for a conversation. A non-empty session header you already send is kept; a blank one is ignored. |
+| Provider outage, out of credit, or a known policy `400` (currently only `session_id_required`) | Optional failover to the same model at another upstream. Other `400`s, including `unsupported_parameter`, are returned as they are. |
 
 Once a reply has started it is never retried: a broken stream is cut so Copilot
 sees a failure and does not take a short answer as complete.
@@ -195,7 +195,8 @@ table, insights, and a searchable list of logged requests, newest first. The
 range selector (**1 hour**, **24 hours** by default, **7 days**, **All**)
 filters the cards, table, insights and list. The panel updates itself as
 `proxy.log` grows; **Refresh** re-reads the log, prices and Copilot access on
-demand.
+demand. A Refresh clicked while a Copilot access check is still running queues
+another check to run as soon as the current one finishes.
 
 The cards show estimated cost (marked `est.`), Copilot units separately from the
 USD estimate (never added to it), requests and user turns, tokens in with cached
@@ -370,8 +371,8 @@ Model references accept:
 
 ```sh
 npm ci
-npx @vscode/vsce package -o dist/model-proxy-0.6.2.vsix
-code --install-extension dist/model-proxy-0.6.2.vsix   # then restart VS Code
+npx @vscode/vsce package -o dist/model-proxy-0.6.3.vsix
+code --install-extension dist/model-proxy-0.6.3.vsix   # then restart VS Code
 code --uninstall-extension local-experiment.fallback-proxy
 ```
 
