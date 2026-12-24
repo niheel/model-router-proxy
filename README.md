@@ -37,7 +37,8 @@ Copilot chat -> custom endpoint model (url http://127.0.0.1:47821/<upstream>/v1)
 | VS Code sends `reasoning_effort` only, and nothing for `none` | DeepSeek: sends `thinking` enabled or disabled. CommandCode: `none` becomes `off`, `minimal` becomes `low`. |
 | DeepSeek returns 400 for history without `reasoning_content` (another model's turns, steps without reasoning) | Fills `""`. If a 400 about reasoning still occurs, retries once with thinking off. |
 | Transient 429/5xx, network errors, silent upstream | Retries before any output. `timeout-seconds` (default 120) limits the wait for the first byte of a stream, and five times that for a non-streamed reply, which arrives all at once. |
-| Provider outage | Optional failover to the same model at another upstream. |
+| CommandCode answers `400 session_id_required` to a chat request without a session ID | Sends `CommandCode-Session-Id`, a hash of the system prompt and first user message, so it stays the same for a conversation. A session header you already send is kept. |
+| Provider outage, out of credit, or a policy `400` (an error code of its own, such as `session_id_required`) | Optional failover to the same model at another upstream. |
 
 Once a reply has started it is never retried: a broken stream is cut so Copilot
 sees a failure and does not take a short answer as complete.
@@ -134,6 +135,12 @@ turn do not repeat it.
 `1113`/`1308`/`1310`, `insufficient_quota`, Alibaba `Arrearage` and allocation
 quota codes).
 
+The primary is also left on a `400` whose error code names a provider policy
+rather than a fault of the request, such as CommandCode's `session_id_required`,
+since the same request may be accepted elsewhere. A `400` without a code, with
+the generic `invalid_request_error`, or with a request-fault code (too long,
+content filter, a bad parameter) is returned as it is, without failover.
+
 **Backups run only for your own key.** Before using one, the extension asks
 VS Code to send a request tagged with a one-time code to the same model. VS Code
 attaches the key it holds, the proxy answers that request itself (nothing goes
@@ -159,6 +166,26 @@ windows (not at macOS login). With several windows one serves and the others
 take over when it closes. It can also run without VS Code:
 `node lib/service.js` (no failover, since keys live in VS Code). A standalone run
 hands the port to the extension when the extension starts.
+
+### Dev containers
+
+Inside a dev container, `127.0.0.1` is the container, not your machine, so a
+proxied model URL fails with "Could not connect to local model provider".
+Forward the container's loopback port to the Docker host's proxy instead of
+changing your model URLs or exposing the proxy on the network:
+
+```sh
+socat TCP-LISTEN:47821,bind=127.0.0.1,fork,reuseaddr TCP:host.docker.internal:47821
+```
+
+Run it in the container at startup (for example from `postStartCommand`), skip
+it when `nc -z 127.0.0.1 47821` already succeeds, and add
+`host.docker.internal:host-gateway` to `extra_hosts` in the compose service if
+your Docker engine does not provide that name. Because this is a raw TCP relay,
+the `Host` header stays `127.0.0.1:47821`, so the proxy keeps refusing browser
+origins and other host names. Docker Desktop forwards `host.docker.internal` to
+the host's loopback; on Linux Docker Engine the proxy itself must also listen on
+the gateway address.
 
 The **Model Proxy** icon in the left bar opens a panel with live status, where
 requests are sent, configured Copilot backups (allowed or not yet), links to the

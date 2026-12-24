@@ -15,7 +15,7 @@ async function fakeUpstream(replies) {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
     req.on('end', () => {
-      seen.push({ url: req.url, auth: req.headers.authorization, body: JSON.parse(Buffer.concat(chunks).toString() || 'null') });
+      seen.push({ url: req.url, auth: req.headers.authorization, headers: req.headers, body: JSON.parse(Buffer.concat(chunks).toString() || 'null') });
       const reply = replies.shift() || { status: 200, text: '{"ok":true}' };
       res.writeHead(reply.status, { 'content-type': reply.type || 'application/json' });
       if (!reply.chunks) return res.end(reply.text);
@@ -130,6 +130,56 @@ test('other client errors are returned as they are, without retry or failover', 
   assert.strictEqual(await res.text(), '{"error":"bad key"}');
   assert.strictEqual(s.primary.seen.length, 1);
   assert.strictEqual(s.backup.seen.length, 0);
+});
+
+test('a primary 400 that is a provider policy fails over; one that is a fault of the request does not', async (t) => {
+  const policy = { status: 400, text: '{"error":{"message":"Missing session ID.","type":"invalid_request_error","code":"session_id_required"}}' };
+  const fault = { status: 400, text: '{"error":{"message":"Too long.","type":"invalid_request_error","code":"context_length_exceeded"}}' };
+  const s = await setup(t, { primaryReplies: [{ status: 200, text: '{"ok":true}' }, policy, fault], keys: { cc: 'backup-key' } });
+  await (await s.send({})).text();
+  assert.strictEqual(await (await s.send({})).text(), '{"ok":true}');
+  assert.strictEqual(s.backup.seen.length, 1);
+  s.backup.seen.length = 0;
+  const res = await s.send({});
+  assert.strictEqual(res.status, 400);
+  assert.strictEqual(s.primary.seen.length, 3);
+  assert.strictEqual(s.backup.seen.length, 0);
+});
+
+test('CommandCode requests carry a session ID that is stable for a conversation', async (t) => {
+  // Every request fails over from the DeepSeek primary to the CommandCode backup.
+  const s = await setup(t, { primaryReplies: [{ status: 200, text: '{}' }, ...Array.from({ length: 4 }, () => ({ status: 503, text: '{}' }))], keys: { cc: 'backup-key' }, retries: 0 });
+  const system = { role: 'system', content: [{ type: 'text', text: 'You are an agent.' }] };
+  const first = { role: 'user', content: 'fix the bug' };
+  const conversation = (...rest) => ({ messages: [system, first, ...rest] });
+  const id = () => s.backup.seen.at(-1).headers['commandcode-session-id'];
+
+  // The stored failover key is spent only for a key the primary has accepted.
+  await (await s.send({})).text();
+  assert.strictEqual((await s.send(conversation())).status, 200);
+  const opening = id();
+  assert.match(opening, /^[0-9a-f]{64}$/);
+  assert.strictEqual(s.primary.seen[0].headers['commandcode-session-id'], undefined);
+  assert.strictEqual((await s.send(conversation({ role: 'assistant', content: 'done' }, { role: 'user', content: 'and the tests' }))).status, 200);
+  assert.strictEqual(id(), opening);
+
+  assert.strictEqual((await s.send({ messages: [system, { ...first, content: 'fix another bug' }] })).status, 200);
+  assert.notStrictEqual(id(), opening);
+  assert.strictEqual((await s.send(conversation())).status, 200);
+  assert.strictEqual(id(), opening);
+});
+
+test('a session ID from the caller is sent instead of the derived one', async (t) => {
+  const primary = await fakeUpstream([{ status: 200, text: '{}' }]);
+  const config = parseConfig(`version: 1\nport: 0\nupstreams:\n  cc: { url: "${primary.url}", dialect: commandcode, model: m, retries: 0 }`);
+  const server = createProxy({ getConfig: () => config });
+  const port = await listen(server);
+  t.after(() => { server.close(); primary.close(); });
+  const res = await fetch(`http://127.0.0.1:${port}/cc/v1/chat/completions`, {
+    method: 'POST', headers: { authorization: 'Bearer k', 'x-session-id': 'caller-id' }, body: '{"model":"m","messages":[{"role":"user","content":"hi"}]}',
+  });
+  await res.text();
+  assert.deepStrictEqual([primary.seen[0].headers['x-session-id'], primary.seen[0].headers['commandcode-session-id']], ['caller-id', undefined]);
 });
 
 test('retries a transient failure', async (t) => {
